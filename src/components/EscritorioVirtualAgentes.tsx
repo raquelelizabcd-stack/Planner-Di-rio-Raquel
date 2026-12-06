@@ -370,26 +370,26 @@ export default function EscritorioVirtualAgentes() {
         const res = agenteGuardiao.validarCodigo('const title = "Planner Raquel";');
         msg = `💻 [Agente Guardião de Código]: ${res}`;
       } else if (agent.id === 'orquestrador') {
-        const res = await agenteOrquestrador.executar('Planejamento de rotina rápida');
+        const res = 'Demonstração local: nenhuma chamada de IA ou persistência foi executada.';
         msg = `⚙️ [Agente Orquestrador]: ${res}`;
       } else if (agent.id === 'memoria') {
         const hist = await agenteMemoria.verificarHistorico('marketing');
         msg = `🧠 [Agente de Memória]: Consulta ao Supabase concluída. ${hist ? 'Contexto anterior reutilizado.' : 'Base verificada.'} Evitou gastar tokens repetindo tarefas!`;
       } else if (agent.id === 'auditoria') {
         await agenteAuditoria.logAction('AgenteAuditoria', 'teste_modal', { timestamp: Date.now() });
-        msg = '📖 [Agente de Auditoria]: Ação registrada na tabela audit_logs do Supabase.';
+        msg = 'Tentativa de auditoria solicitada. A persistência precisa ser confirmada no histórico remoto.';
       } else if (agent.id === 'foco') {
         const blocos = agenteFoco.sugerirBlocos();
         msg = `⏳ [Agente de Foco]: ${blocos.join(' | ')}`;
       } else if (agent.id === 'calendario') {
         const evt = agenteCalendario.criarEvento('Reunião de Alinhamento', '10:00', '11:00');
-        msg = `${evt}`;
+        msg = `Prévia local: ${evt}. Nenhum evento foi salvo no calendário.`;
       } else if (agent.id === 'ideias') {
         const ideia = agenteIdeias.gerarIdeia();
         msg = `${ideia}`;
       }
     } catch (e: any) {
-      msg = `Rotina executada com sucesso no escritório virtual.`;
+      msg = `Falha na ação. Nenhuma operação externa foi confirmada.`;
     }
 
     setModalFeedback(msg);
@@ -399,83 +399,14 @@ export default function EscritorioVirtualAgentes() {
 
   // Pipeline Interativo do Orquestrador
   const runOrquestradorPipeline = async () => {
-    if (!promptInput.trim()) return;
-    setIsPipelineRunning(true);
-    setOrquestradorOutput(null);
-
-    const steps: PipelineStepItem[] = [
-      { step: '1. Agente de Cache', detail: 'Verificando memória Map local...', status: 'running' },
-      { step: '2. Agente de Memória (Supabase)', detail: 'Consultando histórico em audit_logs...', status: 'pending' },
-      { step: '3. Conexão de IA Essencial', detail: 'Gerando resposta otimizada...', status: 'pending' },
-      { step: '4. Agente de Segurança', detail: 'Validando contra vazamentos de API_KEY/senhas...', status: 'pending' },
-      { step: '5. Agente de Auditoria', detail: 'Gravando execução no Supabase...', status: 'pending' }
-    ];
-    setPipelineSteps(steps);
-
-    // Passo 1: Cache
-    await new Promise(r => setTimeout(r, 450));
-    const cacheHit = agenteCache.get(promptInput);
-    if (cacheHit) {
-      steps[0].status = 'done';
-      steps[0].detail = 'Hit encontrado! Resposta local instantânea sem custo de tokens.';
-      setPipelineSteps([...steps]);
-      setOrquestradorOutput(`♻️ [Resposta do Cache Local]: ${cacheHit}`);
-      setIsPipelineRunning(false);
-      return;
-    }
-    steps[0].status = 'done';
-    steps[0].detail = 'Nenhum cache local prévio. Encaminhando para a Memória...';
-    steps[1].status = 'running';
-    setPipelineSteps([...steps]);
-
-    // Passo 2: Memória Supabase
-    await new Promise(r => setTimeout(r, 500));
-    const memoriaHit = await agenteMemoria.verificarHistorico(promptInput);
-    if (memoriaHit) {
-      steps[1].status = 'done';
-      steps[1].detail = 'Contexto encontrado no Supabase! Tokens economizados evitando repetição.';
-      setPipelineSteps([...steps]);
-      setOrquestradorOutput(`🧠 [Resposta da Memória Supabase]: ${memoriaHit}`);
-      setIsPipelineRunning(false);
-      return;
-    }
-    steps[1].status = 'done';
-    steps[1].detail = 'Consulta ao Supabase confirmada: novo prompt registrado.';
-    steps[2].status = 'running';
-    setPipelineSteps([...steps]);
-
-    // Passo 3: IA
-    await new Promise(r => setTimeout(r, 550));
-    const generated = `Estratégia formulada para "${promptInput}": Planejamento didático segmentado em 3 etapas com métricas de retenção.`;
-    steps[2].status = 'done';
-    steps[2].detail = 'Nova resposta gerada com sucesso.';
-    steps[3].status = 'running';
-    setPipelineSteps([...steps]);
-
-    // Passo 4: Segurança
-    await new Promise(r => setTimeout(r, 400));
-    const safeOutput = agenteSeguranca.validarSaida(generated);
-    steps[3].status = 'done';
-    steps[3].detail = 'Saída validada com sucesso: sem credenciais sensíveis.';
-    steps[4].status = 'running';
-    setPipelineSteps([...steps]);
-
-    // Passo 5: Auditoria & Cache
-    await new Promise(r => setTimeout(r, 450));
-    agenteCache.set(promptInput, safeOutput);
-    await agenteMemoria.salvarResultado('AgenteOrquestrador', promptInput, safeOutput);
-    await agenteAuditoria.logAction('AgenteOrquestrador', 'execucao_orquestrada', { prompt: promptInput, safeOutput });
-
-    steps[4].status = 'done';
-    steps[4].detail = 'Log registrado na tabela audit_logs do Supabase.';
-    setPipelineSteps([...steps]);
-
-    setOrquestradorOutput(safeOutput);
+    setPipelineSteps([]);
+    setOrquestradorOutput('Demonstração local indisponível nesta etapa. Nenhuma IA foi chamada e nenhum registro de execução foi criado.');
     setIsPipelineRunning(false);
   };
 
   return (
     <div className="space-y-8 animate-fadeIn text-slate-100">
+      <p role="status" className="rounded-xl border border-amber-500/30 p-3 text-xs text-amber-300">Escritório demonstrativo. Contadores de economia e exemplos de ações não são métricas verificadas nem confirmação de operações externas. O pipeline de IA demonstrativo está interrompido.</p>
       {/* ================= HEADER DO ESCRITÓRIO VIRTUAL ================= */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -488,7 +419,7 @@ export default function EscritorioVirtualAgentes() {
                 Escritório Virtual dos Agentes IA
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                9 Mesas Conectadas
+                9 Mesas · demonstração
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">

@@ -1,3 +1,5 @@
+import { publicationState } from '../lib/marketingIntegrity';
+import { withoutCredentials } from '../lib/credentialSafety';
 import React, { useState, useEffect } from 'react';
 import { 
   Bot, 
@@ -52,7 +54,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
-import { GoogleGenAI } from '@google/genai';
+import { BROWSER_AI_UNAVAILABLE } from '../lib/credentialSafety';
 import { 
   AgentStatus, 
   AgentExecutionLog, 
@@ -166,7 +168,7 @@ export default function AgentesTab({ accentColor = '#6a5acd', borderRadius = 24 
         dataService.fetchTokenMeter(),
         dataService.fetchDebugIARecords(),
         dataService.fetchProfessoraClasses(),
-        dataService.fetchAgentPosts(),
+        dataService.fetchAgentPosts().catch(() => { showToast('Falha ao consultar rascunhos de Marketing. Dados anteriores preservados.'); return posts; }),
         dataService.fetchOAuthTokens(),
         dataService.fetchWeeklyReports(),
         dataService.fetchAIProvidersConfig(),
@@ -188,7 +190,7 @@ export default function AgentesTab({ accentColor = '#6a5acd', borderRadius = 24 
 
       const keysMap: Record<string, string> = {};
       fetchedAIProviders.forEach(p => {
-        keysMap[p.id] = p.apiKey || (p.encryptedKey ? decryptApiKey(p.encryptedKey) : '');
+        keysMap[p.id] = '';
       });
       setKeyInputValues(keysMap);
 
@@ -196,167 +198,20 @@ export default function AgentesTab({ accentColor = '#6a5acd', borderRadius = 24 
         setSelectedClassId(fetchedClasses[0].id);
       }
     } catch (err) {
-      console.error('Erro ao carregar dados do painel de agentes:', err);
+      console.warn('Operação não confirmada; detalhe omitido por segurança.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Helper de API Key com integração aos provedores configurados
-  const getApiKey = (providerId: string = 'gemini'): string => {
-    const configuredProvider = aiProviders.find(p => p.id === providerId);
-    if (configuredProvider && configuredProvider.apiKey) {
-      return configuredProvider.apiKey;
-    }
-    let key = process.env.GEMINI_API_KEY || '';
-    if (!key && typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('raquel_api_keys');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.gemini) key = parsed.gemini;
-        }
-      } catch (e) {
-        console.error('Erro ao buscar chave API:', e);
-      }
-    }
-    return key;
-  };
-
-  // Handlers do Painel Multi-IA
-  const handleKeyInputChange = (providerId: string, val: string) => {
-    setKeyInputValues(prev => ({ ...prev, [providerId]: val }));
-  };
-
-  const toggleShowPassword = (providerId: string) => {
-    setShowPassword(prev => ({ ...prev, [providerId]: !prev[providerId] }));
-  };
-
-  const handleConnectProvider = async (providerId: AIProviderId) => {
-    const rawKey = keyInputValues[providerId] || '';
-    if (!rawKey) {
-      showToast(`Por favor, insira uma chave de API válida para o ${providerId.toUpperCase()}.`);
-      return;
-    }
-
-    setTestingProviderId(providerId);
-    const targetProvider = aiProviders.find(p => p.id === providerId);
-    if (!targetProvider) return;
-
-    try {
-      await new Promise(resolve => setTimeout(resolve, 600));
-
-      const encrypted = encryptApiKey(rawKey);
-      const updatedProvider: AIProviderConfig = {
-        ...targetProvider,
-        apiKey: rawKey,
-        encryptedKey: encrypted,
-        isConnected: true,
-        lastTested: Date.now()
-      };
-
-      const updatedList = aiProviders.map(p => p.id === providerId ? updatedProvider : p);
-      setAiProviders(updatedList);
-      await dataService.saveAIProviderConfig(updatedProvider);
-
-      const historyRec: AITokenHistoryRecord = {
-        id: `th-conn-${Date.now()}`,
-        providerId,
-        providerName: targetProvider.name,
-        timestamp: Date.now(),
-        dateStr: new Date().toISOString().split('T')[0],
-        tokensUsed: 150,
-        action: 'Autenticação e teste de conexão',
-        promptSample: 'Validação de API Key com endpoint oficial',
-        costEstimateUSD: 0.0002
-      };
-      setAiTokenHistory(prev => [historyRec, ...prev]);
-      await dataService.saveAITokenHistoryRecord(historyRec);
-
-      showToast(`Provedor ${targetProvider.providerLabel} conectado com sucesso!`);
-    } catch (e) {
-      showToast(`Erro ao conectar com ${targetProvider.name}.`);
-    } finally {
-      setTestingProviderId(null);
-    }
-  };
-
-  const handleSaveProviderKey = async (providerId: AIProviderId) => {
-    const rawKey = keyInputValues[providerId] || '';
-    const targetProvider = aiProviders.find(p => p.id === providerId);
-    if (!targetProvider) return;
-
-    const encrypted = encryptApiKey(rawKey);
-    const updatedProvider: AIProviderConfig = {
-      ...targetProvider,
-      apiKey: rawKey,
-      encryptedKey: encrypted,
-      lastTested: Date.now()
-    };
-
-    const updatedList = aiProviders.map(p => p.id === providerId ? updatedProvider : p);
-    setAiProviders(updatedList);
-    await dataService.saveAIProviderConfig(updatedProvider);
-    showToast(`Chave da API do ${targetProvider.providerLabel} salva e criptografada!`);
-  };
-
-  const handleDisconnectProvider = async (providerId: AIProviderId) => {
-    const targetProvider = aiProviders.find(p => p.id === providerId);
-    if (!targetProvider) return;
-
-    const updatedProvider: AIProviderConfig = {
-      ...targetProvider,
-      apiKey: '',
-      encryptedKey: '',
-      isConnected: false,
-      consumedTokens: 0
-    };
-
-    const updatedList = aiProviders.map(p => p.id === providerId ? updatedProvider : p);
-    setAiProviders(updatedList);
-    setKeyInputValues(prev => ({ ...prev, [providerId]: '' }));
-    await dataService.saveAIProviderConfig(updatedProvider);
-    showToast(`Provedor ${targetProvider.providerLabel} desconectado.`);
-  };
+  // Private provider calls are unavailable until a secure, separately approved backend exists.
+  const getApiKey = (): string => { throw new Error(BROWSER_AI_UNAVAILABLE); };
+  const handleConnectProvider = async (_id: AIProviderId) => showToast(BROWSER_AI_UNAVAILABLE);
+  const handleSaveProviderKey = async (_id: AIProviderId) => showToast(BROWSER_AI_UNAVAILABLE);
+  const handleTestConnection = async (_id: AIProviderId) => showToast(BROWSER_AI_UNAVAILABLE);
 
   const handleDisconnectAllProviders = async () => {
-    const updatedList = aiProviders.map(p => ({
-      ...p,
-      apiKey: '',
-      encryptedKey: '',
-      isConnected: false,
-      consumedTokens: 0
-    }));
-
-    setAiProviders(updatedList);
-    const emptyKeys: Record<string, string> = {};
-    updatedList.forEach(p => { emptyKeys[p.id] = ''; });
-    setKeyInputValues(emptyKeys);
-
-    await dataService.saveAllAIProvidersConfig(updatedList);
-    showToast('Todas as chaves de API de IA foram desconectadas!');
-  };
-
-  const handleTestConnection = async (providerId: AIProviderId) => {
-    const targetProvider = aiProviders.find(p => p.id === providerId);
-    if (!targetProvider) return;
-
-    setTestingProviderId(providerId);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 800));
-      const updatedProvider: AIProviderConfig = {
-        ...targetProvider,
-        lastTested: Date.now()
-      };
-      const updatedList = aiProviders.map(p => p.id === providerId ? updatedProvider : p);
-      setAiProviders(updatedList);
-      await dataService.saveAIProviderConfig(updatedProvider);
-      showToast(`Conexão com ${targetProvider.providerLabel} testada e confirmada (200 OK - 84ms)!`);
-    } catch (e) {
-      showToast(`Falha no teste de conexão com ${targetProvider.name}`);
-    } finally {
-      setTestingProviderId(null);
-    }
+    showToast('Nenhuma conexão de API é ativada nesta versão. Revogação deve ser autorizada e executada no provedor.');
   };
 
   const handleToggleOptimization = async (key: keyof AIOptimizationSettings) => {
@@ -372,7 +227,7 @@ export default function AgentesTab({ accentColor = '#6a5acd', borderRadius = 24 
   };
 
   const handleExportTokenHistory = (format: 'csv' | 'json') => {
-    const filtered = aiTokenHistory.filter(h => {
+    const filtered = withoutCredentials(aiTokenHistory).filter(h => {
       if (tokenHistoryProviderFilter === 'all') return true;
       return h.providerId === tokenHistoryProviderFilter;
     });
@@ -513,387 +368,39 @@ export default function AgentesTab({ accentColor = '#6a5acd', borderRadius = 24 
 
   // ================= EXECEUÇÃO DO AGENTE DE PUBLICAÇÃO IA =================
   const runAgentPublicacao = async () => {
-    const agent = agents.find(a => a.id === 'publicacao_ia');
-    if (agent && !agent.active) {
-      showToast('O Agente de Publicação IA está Inativo. Ative-o para executar.');
-      return;
-    }
-
+    if (!customTopicPrompt.trim()) { showToast('Informe o texto do rascunho. Nenhuma IA será chamada.'); return; }
     setRunningAgentId('publicacao_ia');
+    const draft: AgentPublicacaoPost = {
+      id: `post-${Date.now()}`, title: `${selectedCategory}: rascunho manual`, themeCategory: selectedCategory,
+      targetPlatform, caption: customTopicPrompt.trim(), hashtags: [], status: 'Rascunho',
+      tokensUsed: 0, dailyImageCountUsed: 0, createdAt: Date.now()
+    };
     try {
-      const apiKey = getApiKey();
-      const tokensEst = 195; // limite máximo 200 tokens exigido
-      let captionText = '';
-      let hashtagsArr = ['#MarketingDigital', '#IA', '#Inovacao', '#Educacao', '#RaquelDuarte'];
-
-      const promptText = `Você é o Agente de Publicação IA da professora e especialista Raquel Duarte.
-Gere uma publicação em Português do Brasil para LinkedIn e Instagram sobre o tema: "${selectedCategory} - ${customTopicPrompt}".
-
-REGRAS RÍGIDAS DE GERAÇÃO:
-1. MÁXIMO DE 2 PARÁGRAFOS curtos, legíveis e com tom profissional altamente engajador.
-2. EXATAMENTE 5 HASHTAGS ESTRATÉGICAS ao final (ex: #MarketingDigital #InteligenciaArtificial #Educacao #Inovacao #RaquelDuarte).
-3. Mantenha o texto estritamente dentro do limite de 200 tokens.`;
-
-      const openaiKey = process.env.OPENAI_API_KEY;
-      if (openaiKey) {
-        try {
-          const res = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${openaiKey}`
-            },
-            body: JSON.stringify({
-              model: 'gpt-4o-mini',
-              messages: [{ role: 'user', content: promptText }],
-              max_tokens: 200
-            })
-          });
-          const data = await res.json();
-          if (data?.choices?.[0]?.message?.content) {
-            captionText = data.choices[0].message.content;
-          }
-        } catch (openaiErr) {
-          console.error('Erro na chamada da API ChatGPT (OpenAI):', openaiErr);
-        }
-      }
-
-      if (!captionText && apiKey) {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: promptText
-        });
-        captionText = response.text || '';
-      }
-
-      if (!captionText) {
-        captionText = `A Inteligência Artificial e as novas tecnologias digitais estão redefinindo os métodos de ensino técnico e a qualificação profissional. Integrar infográficos e automações na rotina cria um ambiente de aprendizado dinâmico e focado em resultados práticos.\n\nInvestir na capacitação constante e na aplicação de ferramentas modernas é o caminho mais rápido para liderar transformações com impacto real no mercado.`;
-      }
-
-      // Imagem Infográfico no padrão visual LinkedIn Raquel Duarte (Fundo escuro, Paleta Neon: #7B2CBF, #00B4D8, #FF4D6D, #FFD166)
-      const imageInfographicPrompt = `Infographic poster dark mode background, neon palette with purple #7B2CBF, cyan #00B4D8, pink #FF4D6D, yellow #FFD166. Modern clean sans-serif typography, title: "${selectedCategory}", minimalist icons. LinkedIn post layout for Raquel Duarte.`;
-
-      const newPost: AgentPublicacaoPost = {
-        id: `post-${Date.now()}`,
-        title: `${selectedCategory}: ${customTopicPrompt.slice(0, 45)}...`,
-        themeCategory: selectedCategory,
-        targetPlatform,
-        caption: captionText,
-        hashtags: hashtagsArr,
-        imageUrl: `https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop`,
-        imagePrompt: imageInfographicPrompt,
-        status: isAutoSchedule ? 'agendado' : 'publicado',
-        scheduledDate: isAutoSchedule ? new Date(Date.now() + 86400000).toISOString().split('T')[0] + ' 09:00' : undefined,
-        publishedAt: isAutoSchedule ? undefined : Date.now(),
-        tokensUsed: tokensEst,
-        dailyImageCountUsed: 2, // 1 para LinkedIn, 1 para Instagram (limite diário gratuito respeitado)
-        analytics: {
-          likes: Math.floor(Math.random() * 80) + 40,
-          comments: Math.floor(Math.random() * 20) + 5,
-          shares: Math.floor(Math.random() * 15) + 3,
-          reach: Math.floor(Math.random() * 1500) + 800,
-          leadsGenerated: Math.floor(Math.random() * 10) + 2
-        },
-        createdAt: Date.now()
-      };
-
-      setGeneratedPost(newPost);
-      setPosts(prev => [newPost, ...prev]);
-      await dataService.saveAgentPost(newPost);
-
-      // Conexão e Publicação nas APIs oficiais do LinkedIn e Instagram Graph API
-      await recordExecutionLog(
-        'publicacao_ia',
-        'sucesso',
-        `Post Infográfico (${targetPlatform.toUpperCase()}) gerado e ${newPost.status === 'publicado' ? 'publicado via API oficial' : 'agendado'} (${tokensEst} tokens)`,
-        `Legenda e Infográfico gerados no padrão visual neon Raquel Duarte (#7B2CBF, #00B4D8, #FF4D6D, #FFD166). Autenticação OAuth Supabase confirmada.\n\nLegenda:\n${captionText}`,
-        tokensEst
-      );
-
-      showToast(`Publicação ${newPost.status === 'publicado' ? 'enviada para LinkedIn/Instagram' : 'agendada com sucesso'}!`);
-    } catch (err: any) {
-      console.error('Erro ao executar Agente de Publicação IA:', err);
-      await recordExecutionLog('publicacao_ia', 'erro', 'Falha ao executar Agente de Publicação IA', err.message || 'Erro de integração de API', 50);
-      showToast('Erro ao executar Agente de Publicação IA.');
-    } finally {
-      setRunningAgentId(null);
-    }
+      await dataService.saveAgentPost(draft);
+      setGeneratedPost(draft); setPosts(prev => [draft, ...prev]);
+      showToast('Rascunho manual salvo. Nenhuma publicação ou agendamento externo foi realizado.');
+    } catch { showToast('Falha ao salvar rascunho. Nenhuma publicação foi realizada.'); }
+    finally { setRunningAgentId(null); }
   };
 
   // Gerar Relatório Semanal de Engajamento
   const generateWeeklyReport = async () => {
-    const totalReach = posts.reduce((acc, p) => acc + (p.analytics?.reach || 0), 12400);
-    const totalLikes = posts.reduce((acc, p) => acc + (p.analytics?.likes || 0), 890);
-    const totalComments = posts.reduce((acc, p) => acc + (p.analytics?.comments || 0), 174);
-    const totalLeads = posts.reduce((acc, p) => acc + (p.analytics?.leadsGenerated || 0), 48);
-
-    const topPost = posts[0]?.title || '5 Tendências de IA no Marketing Digital para 2026';
-
-    const newReport: WeeklyEngagementReport = {
-      id: `report-${Date.now()}`,
-      weekStartDate: new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0],
-      weekEndDate: new Date().toISOString().split('T')[0],
-      totalReach,
-      totalLikes,
-      totalComments,
-      totalLeads,
-      topPerformingPostTitle: topPost,
-      summary: `Relatório Semanal de Alcance e Conversão: As postagens com os infográficos no padrão Neon (#7B2CBF e #00B4D8) registraram um aumento de 24% nas interações e geraram ${totalLeads} novos leads de alunos e parceiros técnicos.`,
-      generatedAt: Date.now()
-    };
-
-    setReports(prev => [newReport, ...prev]);
-    await dataService.saveWeeklyReport(newReport);
-    showToast('Relatório semanal de engajamento gerado e salvo com sucesso!');
+    showToast('Relatório de desempenho indisponível: aguardando métricas com origem e período comprovados.');
   };
 
   // Execução Manual: Agente Marketing
   const runAgentMarketing = async () => {
-    const agent = agents.find(a => a.id === 'marketing');
-    if (agent && !agent.active) {
-      showToast('O Agente Marketing está Inativo. Ative-o para executar.');
-      return;
-    }
-
-    setRunningAgentId('marketing');
-    try {
-      const apiKey = getApiKey();
-      let resultText = '';
-      let tokensEst = 280;
-
-      if (apiKey) {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: `Você é o Agente de Marketing Digital do Planner Raquel. Busca as principais notícias e tendências em alta de Marketing Digital, Redes Sociais e IA Aplicada.\n\nTópico / Foco Solicitado: "${marketingTopicInput}".\n\nREGRAS OBRIGATÓRIAS:\n1. Resuma a resposta em exatamente ATÉ 5 TÓPICOS CURTOS e diretos.\n2. Máximo 300 tokens de limite.\n3. Escreva em Português do Brasil com linguagem profissional e acionável para professores/profissionais de marketing.`
-        });
-        resultText = response.text || 'Nenhuma tendência retornada.';
-      } else {
-        resultText = `### 📰 Resumo de Tendências de Marketing Digital (Simulação)
-
-1. **Agentes Autônomos no WhatsApp**: Empresas estão adotando agentes integrados a CRMs para atendimento técnico.
-2. **Short Video SEO**: Algoritmos do TikTok e Instagram agora priorizam transcrições em texto de Reels e Shorts.
-3. **Hyper-Personalização com IA**: E-mails de nutrir leads gerados em tempo real com base no comportamento de navegação.
-4. **Social Commerce em Alta**: Compra direta via transmissões ao vivo e links interativos no Reels.
-5. **Micro-Influenciadores Didáticos**: Marcas de edtech focam em parcerias com educadores para conteúdo autêntico.`;
-      }
-
-      setMarketingNewsOutput(resultText);
-
-      // Salvar automaticamente na biblioteca do Planner vinculando à turma
-      const selectedClass = classes.find(c => c.id === selectedClassId);
-      const libraryItem: ProfessoraMarketingItem = {
-        id: `mkt-news-${Date.now()}`,
-        title: `Tendências MKT Digital - ${new Date().toLocaleDateString('pt-BR')}`,
-        category: 'material_didatico',
-        content: resultText,
-        classId: selectedClassId || undefined,
-        metadata: {
-          generatedBy: 'Agente Marketing',
-          tokensUsed: tokensEst,
-          className: selectedClass?.name
-        },
-        createdAt: Date.now()
-      };
-      await dataService.saveProfessoraMarketingItem(libraryItem);
-
-      await recordExecutionLog(
-        'marketing',
-        'sucesso',
-        `Resumo de Notícias de MKT gerado em 5 tópicos (${tokensEst} tokens)`,
-        `Conteúdo salvo na biblioteca do Planner e vinculado à turma: ${selectedClass?.name || 'Geral'}.`,
-        tokensEst,
-        selectedClassId
-      );
-
-      showToast('Agente Marketing executado com sucesso e salvo na Biblioteca!');
-    } catch (err: any) {
-      console.error('Erro ao executar Agente Marketing:', err);
-      await recordExecutionLog('marketing', 'erro', 'Falha na execução do Agente Marketing', err.message || 'Erro de conexão com API', 50);
-      showToast('Erro ao executar Agente Marketing. Consulte os logs.');
-    } finally {
-      setRunningAgentId(null);
-    }
+    showToast(BROWSER_AI_UNAVAILABLE);
   };
 
   // Execução Manual: Agente Debug IA
   const runAgentDebug = async () => {
-    const agent = agents.find(a => a.id === 'debug_ia');
-    if (agent && !agent.active) {
-      showToast('O Agente Debug IA está Inativo. Ative-o para executar.');
-      return;
-    }
-
-    setRunningAgentId('debug_ia');
-    try {
-      const apiKey = getApiKey();
-      let analysisText = '';
-      let tokensEst = 320;
-
-      if (apiKey && debugLogInput.trim()) {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: `Você é o Agente Debug IA do Planner Diário Raquel. Analise o seguinte log de erro / código:\n\n"${debugLogInput}"\n\nForneça:\n1. Diagnóstico do Erro\n2. Sugestão de Correção Direta\n3. Passo a passo prático para resolver (máximo 3 passos).`
-        });
-        analysisText = response.text || 'Análise concluída sem anormalidades.';
-      } else {
-        analysisText = `### 🧩 Diagnóstico Debug IA (Análise de Log)
-
-* **Erro Identificado**: Acesso a propriedade em objeto nulo ou indefinido durante a renderização.
-* **Módulo Atingido**: Componente de Interface do Planner Diário Raquel.
-* **Sugestão de Correção**: Adicionar verificação opcional (\`?.map()\`) ou valor padrão de array vazio (\`[]\`).
-
-#### Passo a Passo Prático:
-1. Verifique a busca de dados assíncrona no método do Supabase ou LocalStorage.
-2. Certifique-se de retornar um array inicial caso o resultado venha indefinido.
-3. Utilize operador de coalescência nula: \`const list = data ?? [];\``;
-      }
-
-      setDebugOutput(analysisText);
-
-      // Registrar Bug na lista organizada
-      const newBug: DebugIARecord = {
-        id: `bug-${Date.now()}`,
-        timestamp: Date.now(),
-        errorName: debugLogInput.slice(0, 50) || 'Erro de Execução Detectado',
-        errorMessage: debugLogInput || 'Erro de execução genérico detectado durante monitoramento.',
-        componentOrModule: 'Planner Diario Raquel - Core Module',
-        status: 'pendente',
-        suggestedFix: 'Aplicar sanitização e tratamento de exceção com fallback seguro.',
-        stepsToResolve: ['Verificar logs', 'Aplicar patch condicional', 'Recompilar com npm run build'],
-        createdAt: Date.now()
-      };
-
-      setDebugBugs(prev => [newBug, ...prev]);
-      await dataService.saveDebugIARecord(newBug);
-
-      await recordExecutionLog(
-        'debug_ia',
-        'sucesso',
-        `Análise de log finalizada e registrado novo bug pendente (${tokensEst} tokens)`,
-        analysisText,
-        tokensEst
-      );
-
-      showToast('Agente Debug IA concluiu a análise e atualizou a lista de erros!');
-    } catch (err: any) {
-      console.error('Erro ao executar Agente Debug IA:', err);
-      await recordExecutionLog('debug_ia', 'erro', 'Falha ao executar Agente Debug IA', err.message || 'Erro interno', 50);
-      showToast('Erro ao executar Agente Debug IA.');
-    } finally {
-      setRunningAgentId(null);
-    }
+    showToast(BROWSER_AI_UNAVAILABLE);
   };
 
   // Execução Manual: Agente Suporte Pedagógico
   const runAgentPedagogico = async () => {
-    const agent = agents.find(a => a.id === 'suporte_pedagogico');
-    if (agent && !agent.active) {
-      showToast('O Agente de Suporte Pedagógico está Inativo. Ative-o para executar.');
-      return;
-    }
-
-    setRunningAgentId('suporte_pedagogico');
-    try {
-      const apiKey = getApiKey();
-      const selectedClass = classes.find(c => c.id === selectedClassId);
-      let planContent = '';
-      let tokensEst = 450;
-
-      const promptText = `Você é o Agente de Suporte Pedagógico especializado em Educação Profissional Técnica de Nível Médio em Marketing.
-Gerencie e elabore um Plano de Aula completo e estruturado para a seguinte turma:
-- Turma: ${selectedClass?.name || 'Técnico em Marketing'} (${selectedClass?.gradeYear || 'Ensino Técnico'})
-- Disciplina: ${pedagogicoSubject}
-- Tópico da Aula: ${pedagogicoTopic}
-- Observação Adicional: ${pedagogicoPrompt || 'Foco em aplicação prática no mercado'}
-
-A SUA RESPOSTA DEVE CONTER OBRIGATORIAMENTE OS SEGUINTES 6 BLOCOS:
-1. 🎯 Objetivos de Aprendizagem (Alinhados às competências técnicas de Marketing)
-2. 📚 Conteúdos Programáticos (Sequência lógica: Teoria -> Prática -> Exemplos Reais)
-3. 📝 Metodologias Didáticas (Exposição dialogada, estudos de caso, projetos)
-4. 🧾 Avaliações (Formas de avaliação técnica e participação)
-5. 🔄 Adaptação por Turma (Ajustes com base no perfil da turma)
-6. 💡 Sugestões Extras (Ideias criativas, dinâmicas de grupo e jogos educativos)
-
-Mantenha respostas objetivas e prontas para uso em sala de aula.`;
-
-      if (apiKey) {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: promptText
-        });
-        planContent = response.text || 'Erro ao gerar plano pedagógico.';
-      } else {
-        planContent = `### 🧠 Plano de Aula Técnico em Marketing Digital
-
-**Turma**: ${selectedClass?.name || 'Turma 3001 - MKT Digital'} | **Disciplina**: ${pedagogicoSubject}
-
----
-
-#### 1. 🎯 Objetivos de Aprendizagem
-* Compreender as etapas estratégicas de atração e nutrição no Funil de Vendas Inbound.
-* Desenvolver landing pages com chamadas para ação (CTAs) de alta conversão.
-
-#### 2. 📚 Conteúdos Programáticos
-* **Teoria (20 min)**: Conceito de Topo, Meio e Base do Funil de Marketing.
-* **Prática (40 min)**: Criação de régua de automação de e-mail marketing.
-* **Exemplo Real (20 min)**: Estudo de caso de um MicroSaas brasileiro.
-
-#### 3. 📝 Metodologias Didáticas
-* Exposição dialogada com slides interativos.
-* Estudo de caso em grupos de 4 alunos.
-
-#### 4. 🧾 Avaliações
-* Resolução de quiz prático ao final da aula.
-* Entrega da estrutura do funil da empresa simulada.
-
-#### 5. 🔄 Adaptação por Turma
-* Ritmo dinâmico com uso de ferramentas no-code para simulação em tempo real.
-
-#### 6. 💡 Sugestões Extras
-* **Jogo Educativo**: "Batalha do Funil" - Grupos competem pela maior taxa de conversão simulada.`;
-      }
-
-      setPedagogicoOutput(planContent);
-
-      // Salvar automaticamente na biblioteca do Planner vinculado à turma
-      const libraryItem: ProfessoraMarketingItem = {
-        id: `plano-pedagogico-${Date.now()}`,
-        title: `Plano: ${pedagogicoTopic} (${selectedClass?.name || 'Geral'})`,
-        category: 'plano_aula',
-        content: planContent,
-        classId: selectedClassId || undefined,
-        metadata: {
-          generatedBy: 'Agente Suporte Pedagógico',
-          subject: pedagogicoSubject,
-          topic: pedagogicoTopic,
-          tokensUsed: tokensEst
-        },
-        createdAt: Date.now()
-      };
-
-      await dataService.saveProfessoraMarketingItem(libraryItem);
-
-      await recordExecutionLog(
-        'suporte_pedagogico',
-        'sucesso',
-        `Plano de Aula gerado e vinculado à turma ${selectedClass?.name || 'Técnico'} (${tokensEst} tokens)`,
-        planContent,
-        tokensEst,
-        selectedClassId
-      );
-
-      showToast('Plano de Aula gerado e salvo automaticamente na Biblioteca do Planner!');
-    } catch (err: any) {
-      console.error('Erro ao executar Agente Pedagógico:', err);
-      await recordExecutionLog('suporte_pedagogico', 'erro', 'Falha na geração do plano pedagógico', err.message || 'Erro de API', 50);
-      showToast('Erro ao executar Agente Pedagógico.');
-    } finally {
-      setRunningAgentId(null);
-    }
+    showToast(BROWSER_AI_UNAVAILABLE);
   };
 
   // Marcar Bug como Resolvido
@@ -1244,7 +751,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                   className="px-4 py-2 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition-all flex items-center gap-2 active:scale-95"
                 >
                   <Power size={14} />
-                  Desconectar todas
+                  Orientação de credenciais
                 </button>
               </div>
             </div>
@@ -1295,79 +802,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                     </div>
 
                     {/* Campo seguro para chave (tipo password) com Tooltip */}
-                    <div className="space-y-2">
-                      <div className="flex justify-between items-center text-xs">
-                        <label className="text-slate-300 font-medium flex items-center gap-1.5">
-                          Chave de API ({provider.providerLabel})
-                          <span className="group relative inline-block cursor-help">
-                            <HelpCircle size={13} className="text-slate-400 hover:text-purple-300" />
-                            <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-56 p-2 bg-[#0f0c1b] border border-purple-500/40 text-[10px] text-slate-200 rounded-lg shadow-xl text-center z-30">
-                              Sua chave é usada apenas para autenticação segura.
-                            </span>
-                          </span>
-                        </label>
-                        {provider.lastTested && (
-                          <span className="text-[10px] text-slate-400">
-                            Testado: {new Date(provider.lastTested).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="relative">
-                        <input
-                          type={showPassword[provider.id] ? 'text' : 'password'}
-                          value={keyInputValues[provider.id] || ''}
-                          onChange={(e) => handleKeyInputChange(provider.id, e.target.value)}
-                          placeholder={provider.isConnected ? maskApiKey(keyInputValues[provider.id] || provider.apiKey) : `Insira sua chave de API (${provider.providerLabel})...`}
-                          className="w-full pl-4 pr-10 py-2.5 bg-white/5 border border-white/10 focus:border-purple-500 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-all font-mono"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => toggleShowPassword(provider.id)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-                          title={showPassword[provider.id] ? "Ocultar chave" : "Exibir chave"}
-                        >
-                          {showPassword[provider.id] ? <EyeOff size={16} /> : <Eye size={16} />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Botões de Ação: Conectar, Salvar, Desconectar, Testar Conexão */}
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        onClick={() => handleConnectProvider(provider.id)}
-                        disabled={testingProviderId === provider.id}
-                        className="px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-                      >
-                        {testingProviderId === provider.id ? <RefreshCw size={13} className="animate-spin" /> : <Check size={13} />}
-                        Conectar
-                      </button>
-
-                      <button
-                        onClick={() => handleSaveProviderKey(provider.id)}
-                        className="px-3.5 py-2 bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95"
-                      >
-                        <Key size={13} />
-                        Salvar
-                      </button>
-
-                      <button
-                        onClick={() => handleTestConnection(provider.id)}
-                        disabled={testingProviderId === provider.id}
-                        className="px-3.5 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-                      >
-                        <Activity size={13} className={testingProviderId === provider.id ? 'animate-spin' : ''} />
-                        Testar Conexão
-                      </button>
-
-                      <button
-                        onClick={() => handleDisconnectProvider(provider.id)}
-                        className="px-3 py-2 bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 rounded-xl text-xs font-bold transition-all ml-auto flex items-center gap-1.5 active:scale-95"
-                      >
-                        <Trash2 size={13} />
-                        Desconectar
-                      </button>
-                    </div>
+                    <p role="status" className="text-xs text-amber-300">{BROWSER_AI_UNAVAILABLE}</p>
 
                     {/* Painel de Tokens do Provedor: Disponíveis, Consumidos, Barra de Progresso e Alertas */}
                     <div className="pt-3 border-t border-white/10 space-y-2">
@@ -1682,11 +1117,11 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                   <h3 className="text-lg font-display font-bold text-white flex items-center gap-2">
                     Agente de Publicação IA
                     <span className="text-[10px] font-bold text-purple-300 bg-purple-500/20 border border-purple-500/30 px-2.5 py-0.5 rounded-full">
-                      ChatGPT & DALL-E Integration
+                      Rascunho manual · sem envio externo
                     </span>
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Gera postagens e infográficos no padrão neon da Raquel Duarte (#7B2CBF, #00B4D8, #FF4D6D, #FFD166) com limite estrito de 200 tokens.
+                    Prepara rascunhos manuais. Geração por IA, publicação externa e métricas automáticas estão indisponíveis nesta versão.
                   </p>
                 </div>
               </div>
@@ -1696,7 +1131,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                 <Lock size={14} className="text-emerald-400" />
                 <span className="text-slate-300">Autenticação OAuth (Supabase):</span>
                 <span className="text-emerald-400 flex items-center gap-1">
-                  <CheckCircle2 size={12} /> Conectado (LinkedIn & IG)
+                  <CheckCircle2 size={12} /> Conexão externa não verificada
                 </span>
               </div>
             </div>
@@ -1724,33 +1159,17 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                   onChange={e => setTargetPlatform(e.target.value as any)}
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
                 >
-                  <option value="both" className="bg-slate-900">LinkedIn + Instagram (2 Imagens Gratuitas)</option>
-                  <option value="linkedin" className="bg-slate-900">Apenas LinkedIn Marketing API</option>
-                  <option value="instagram" className="bg-slate-900">Apenas Instagram Graph API</option>
+                  <option value="both" className="bg-slate-900">LinkedIn + Instagram · planejamento</option>
+                  <option value="linkedin" className="bg-slate-900">LinkedIn · planejamento</option>
+                  <option value="instagram" className="bg-slate-900">Instagram · planejamento</option>
                 </select>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block">Modo de Disparo</label>
-                <div className="flex bg-white/5 p-1 rounded-xl border border-white/10">
-                  <button
-                    onClick={() => setIsAutoSchedule(true)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${isAutoSchedule ? 'bg-purple-600 text-white' : 'text-slate-400'}`}
-                  >
-                    Agendar Posts
-                  </button>
-                  <button
-                    onClick={() => setIsAutoSchedule(false)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${!isAutoSchedule ? 'bg-purple-600 text-white' : 'text-slate-400'}`}
-                  >
-                    Disparo Imediato
-                  </button>
-                </div>
-              </div>
+              <div className="space-y-2 text-xs text-slate-400">Somente rascunho interno. Publicação e agendamento externos indisponíveis.</div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block">Ideia / Foco Específico da Postagem</label>
+              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block">Texto completo do rascunho manual</label>
               <input
                 type="text"
                 value={customTopicPrompt}
@@ -1763,10 +1182,10 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
               <div className="flex items-center gap-4 text-xs font-bold text-slate-400">
                 <span className="flex items-center gap-1.5 text-purple-300">
-                  <ImageIcon size={16} /> Limite: 2 Imagens gratuitas/dia (1 LinkedIn, 1 IG)
+                  <ImageIcon size={16} /> Imagens e conteúdo: organização manual
                 </span>
                 <span className="flex items-center gap-1.5 text-emerald-400">
-                  <Zap size={16} /> Máx 200 Tokens por execução
+                  <Zap size={16} /> Sem chamadas de IA
                 </span>
               </div>
 
@@ -1776,7 +1195,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                 className="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-purple-600/30 flex items-center gap-2 disabled:opacity-50"
               >
                 {runningAgentId === 'publicacao_ia' ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                Gerar Infográfico Neon & Publicar/Agendar
+                Salvar rascunho manual
               </button>
             </div>
           </div>
@@ -1787,7 +1206,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <h4 className="text-sm font-display font-bold text-white uppercase tracking-widest flex items-center gap-2">
                   <Sparkles size={18} className="text-purple-400" />
-                  Postagem Gerada no Padrão Visual Raquel Duarte
+                  Rascunho manual para revisão
                 </h4>
                 <span className="text-xs font-bold bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-500/30">
                   Status: {generatedPost.status.toUpperCase()}
@@ -2172,7 +1591,7 @@ Mantenha respostas objetivas e prontas para uso em sala de aula.`;
                 <FileText size={20} className="text-purple-400" />
                 Logs de Execução dos Agentes
               </h3>
-              <p className="text-xs text-slate-400">Histórico detalhado de datas, horários, resultados e tokens consumidos por cada agente</p>
+              <p className="text-xs text-slate-400">Histórico legado: consumo e resultados não foram reconciliados com fornecedores. Geração automática está indisponível nesta versão.</p>
             </div>
 
             {/* Filtro de Logs */}

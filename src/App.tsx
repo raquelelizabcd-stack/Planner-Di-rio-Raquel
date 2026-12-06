@@ -106,7 +106,7 @@ import {
   YAxis, 
   Tooltip as RechartsTooltip
 } from 'recharts';
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, BROWSER_AI_UNAVAILABLE } from './lib/credentialSafety';
 import { supabase } from './lib/supabase';
 import { agenteSeguranca, SecurityBadge } from './agents/seguranca';
 import { dataService } from './services/dataService';
@@ -348,11 +348,8 @@ const ChatWidget = ({
     }
   }, [studySessions]);
   const [input, setInput] = useState('');
-  const [aiEnabled, setAiEnabled] = useState(() => localStorage.getItem('raquel_ai_enabled') === 'true');
-  const [apiKeys, setApiKeys] = useState(() => {
-    const saved = localStorage.getItem('raquel_api_keys');
-    return saved ? JSON.parse(saved) : { gemini: '', openai: '', claude: '', deepseek: '' };
-  });
+  const aiEnabled = false;
+  const apiKeys = { gemini: '', openai: '', claude: '', deepseek: '' };
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -360,11 +357,6 @@ const ChatWidget = ({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
-
-  const saveKeys = () => {
-    localStorage.setItem('raquel_api_keys', JSON.stringify(apiKeys));
-    localStorage.setItem('raquel_ai_enabled', String(aiEnabled));
-  };
 
   const handleSend = async () => {
     if (!input.trim()) return;
@@ -621,58 +613,8 @@ const ChatWidget = ({
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between p-4 bg-white/5 rounded-2xl border border-white/10">
-                    <div>
-                      <p className="text-sm font-bold text-white">Ativar Inteligência Artificial</p>
-                      <p className="text-[10px] text-slate-500">Usa APIs externas para respostas</p>
-                    </div>
-                    <button 
-                      onClick={() => setAiEnabled(!aiEnabled)}
-                      className={`w-12 h-6 rounded-full transition-all relative ${aiEnabled ? 'bg-roxo-suave' : 'bg-slate-700'}`}
-                    >
-                      <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${aiEnabled ? 'left-7' : 'left-1'}`} />
-                    </button>
-                  </div>
-
-                  <div className="space-y-4">
-                    {[
-                      { id: 'gemini', label: 'Gemini API' },
-                      { id: 'openai', label: 'OpenAI/Copilot API' },
-                      { id: 'claude', label: 'Claude API' },
-                      { id: 'deepseek', label: 'DeepSeek API' }
-                    ].map(api => (
-                      <div key={api.id} className="space-y-2">
-                        <div className="flex items-center justify-between ml-1">
-                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{api.label}</label>
-                          {apiKeys[api.id as keyof typeof apiKeys] && (
-                            <div className="flex items-center gap-1">
-                              <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                              <span className="text-[8px] text-emerald-500 font-bold uppercase">Configurada</span>
-                            </div>
-                          )}
-                        </div>
-                        <input 
-                          type="password" 
-                          value={apiKeys[api.id as keyof typeof apiKeys]}
-                          onChange={(e) => setApiKeys({...apiKeys, [api.id]: e.target.value})}
-                          placeholder="••••••••••••••••"
-                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-roxo-suave"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <button 
-                    onClick={saveKeys}
-                    className="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2"
-                  >
-                    <CheckCircle size={16} />
-                    Salvar Chaves
-                  </button>
-
-                  <p className="text-[10px] text-slate-600 text-center italic">
-                    Suas chaves são salvas apenas localmente no navegador.
-                  </p>
+                  <p className="text-sm text-slate-300">{BROWSER_AI_UNAVAILABLE}</p>
+                  <p className="text-xs text-slate-400">O assistente local de organização continua disponível. Nenhuma chave deve ser inserida aqui.</p>
                 </motion.div>
               ) : (
                 <div 
@@ -1581,7 +1523,7 @@ export default function App() {
   const generateInspiration = async () => {
     setLoadingInspiration(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+      const ai = new GoogleGenAI();
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: "Gere uma frase curta, motivacional e focada em produtividade ou bem-estar para um desenvolvedor. Máximo 2 linhas. Em português. Não use aspas na resposta.",
@@ -3590,6 +3532,7 @@ export default function App() {
 
         {/* Scrollable Content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-8">
+          <p role="status" className="mb-4 rounded-xl border border-amber-500/20 p-3 text-xs text-amber-300">Geração automática por IA indisponível nesta versão por segurança. Conteúdos, estudos e operações manuais permanecem disponíveis.</p>
           {activeTab === 'programmer' && (
             <div className="mb-8 flex flex-col md:flex-row gap-4 items-center justify-between">
               <div className="relative w-full md:w-96">
@@ -7889,7 +7832,7 @@ export default function App() {
                             onClick={async () => {
                               if (!newStudyNote.trim()) return;
                               try {
-                                const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+                                const ai = new GoogleGenAI();
                                 const response = await ai.models.generateContent({
                                   model: "gemini-3-flash-preview",
                                   contents: `Resuma esta nota de estudo de forma concisa e profissional, mantendo os pontos principais. Use Markdown.\n\nNota:\n${newStudyNote}`,
@@ -7900,7 +7843,7 @@ export default function App() {
                                 }
                               } catch (error) {
                                 console.error('Erro ao resumir nota:', error);
-                                showToastWithMsg('Erro ao conectar com a IA.');
+                                showToastWithMsg(BROWSER_AI_UNAVAILABLE);
                               }
                             }}
                             className="px-6 py-4 bg-indigo-500/10 text-indigo-400 rounded-2xl font-bold hover:bg-indigo-500/20 transition-all flex items-center gap-2"
@@ -7955,7 +7898,7 @@ export default function App() {
                 exit={{ opacity: 0, y: -20 }}
                 className="max-w-7xl mx-auto space-y-8"
               >
-                <ProfessoraMarketingTab accentColor={accentColor} borderRadius={borderRadius} />
+                <p role="status" className="text-sm text-amber-300">{BROWSER_AI_UNAVAILABLE} Materiais e turmas manuais permanecem disponíveis.</p><ProfessoraMarketingTab accentColor={accentColor} borderRadius={borderRadius} />
               </motion.div>
             )}
 
@@ -8227,17 +8170,7 @@ export default function App() {
                     <div className="p-4 bg-white/5 rounded-2xl border border-border-dark">
                       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">OpenAI (ChatGPT)</p>
                       <div className="flex items-center gap-2">
-                        {process.env.OPENAI_API_KEY ? (
-                          <>
-                            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <p className="text-lg font-display font-bold text-emerald-400">Conectado à OpenAI</p>
-                          </>
-                        ) : (
-                          <>
-                            <div className="w-2 h-2 rounded-full bg-red-500" />
-                            <p className="text-sm font-display font-bold text-red-400">Erro: OPENAI_API_KEY não configurada. Por favor, verifique a chave de API.</p>
-                          </>
-                        )}
+<p role="status" className="text-sm text-amber-300">Geração por API indisponível nesta versão. Use o ChatGPT sem inserir chaves no navegador.</p>
                       </div>
                     </div>
                     <div className="p-4 bg-white/5 rounded-2xl border border-border-dark">

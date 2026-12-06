@@ -1,3 +1,4 @@
+import { supabase as sharedSupabase } from '../../lib/supabase';
 import { createClient } from "@supabase/supabase-js";
 
 /**
@@ -18,16 +19,7 @@ export class AgenteMemoria {
       return;
     }
 
-    const supabaseUrl = 
-      (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_SUPABASE_URL) || 
-      (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SUPABASE_URL) || 
-      "";
-    const supabaseKey = 
-      (typeof process !== 'undefined' && (process.env?.SUPABASE_SERVICE_ROLE_KEY || process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY)) || 
-      (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SUPABASE_ANON_KEY) || 
-      "";
-
-    this.supabase = createClient(supabaseUrl, supabaseKey);
+    this.supabase = sharedSupabase;
   }
 
   /**
