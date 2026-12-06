@@ -1,5 +1,7 @@
 # Product Requirement Document (PRD) - Planner Diário Raquel-02
 
+> Documento histórico de requisitos. As marcações de entrega abaixo não comprovam o estado de produção. A Missão 02 interrompe integrações inseguras e remove confirmações demonstrativas na branch de revisão; consulte `04_Relatorio_Missao_02_Seguranca_Integridade.md` para o comportamento proposto, testes e pendências.
+
 ## 1. Visão Geral do Produto
 O **Planner Diário Raquel-02** é um ecossistema MicroSaaS avançado voltado para a organização diária, suporte pedagógico técnico, automação de marketing digital e segurança cibernética de alta governança. O sistema integra inteligência artificial generativa, agentes autônomos, monitoramento de telemetria em tempo real, gestão pedagógica de turmas, servidor de protocolo de contexto MCP (*Model Context Protocol*) e o **Guardião Global de Segurança**, responsável pela blindagem seletiva de dados e restrição de acesso estrita.
 

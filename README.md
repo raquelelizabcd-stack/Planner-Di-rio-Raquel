@@ -31,8 +31,9 @@ Projeto independente mantido e evoluído no ecossistema **Google Antigravity**.
    ```env
    VITE_SUPABASE_URL=sua_url_supabase
    VITE_SUPABASE_ANON_KEY=sua_anon_key_supabase
-   GEMINI_API_KEY=sua_chave_gemini
    ```
+
+Não configure chaves privadas de IA/Meta no frontend. Na branch `fix/marketing-security-integrity`, geração por API está indisponível com aviso explícito; os fluxos manuais permanecem disponíveis. Consulte o relatório da Missão 02 antes de habilitar qualquer integração.
 
 3. Inicie o servidor de desenvolvimento:
    ```bash
@@ -47,6 +48,8 @@ Projeto independente mantido e evoluído no ecossistema **Google Antigravity**.
 ---
 
 ## 🗄️ Pipeline de Banco de Dados & Disaster Recovery (DR)
+
+**Limitação verificada:** as migrações versionadas não incluem todas as tabelas usadas pelo aplicativo. Os procedimentos abaixo não constituem restauração completa de um banco vazio e não devem ser executados sobre produção para aplicar esta correção. Inventarie o esquema ativo e valide backups antes de planejar recuperação.
 
 Todas as definições de banco estão versionadas na pasta [`supabase/migrations/`](supabase/migrations/) com ordem de dependência lógica estrita:
 

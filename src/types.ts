@@ -1,3 +1,4 @@
+import type { EditorialState, PublicationEvidence } from './lib/marketingIntegrity';
 export interface Project {
   id: string;
   title: string;
@@ -271,7 +272,8 @@ export interface AgentPublicacaoPost {
   hashtags: string[]; // até 5 hashtags
   imageUrl?: string;
   imagePrompt?: string;
-  status: 'rascunho' | 'agendado' | 'publicado' | 'erro';
+  status: EditorialState | 'rascunho' | 'agendado' | 'publicado' | 'erro';
+  publicationEvidence?: PublicationEvidence;
   scheduledDate?: string;
   publishedAt?: number;
   tokensUsed: number;
@@ -395,7 +397,8 @@ export interface MarketingCalendarEvent {
   projectId: string;
   socialNetwork: string; // instagram, facebook, linkedin, etc.
   scheduledDate: string; // YYYY-MM-DD
-  status: 'Ideia' | 'Em Produção' | 'Agendado' | 'Publicado';
+  status: EditorialState | 'Ideia' | 'Em Produção' | 'Agendado' | 'Publicado';
+  publicationEvidence?: PublicationEvidence;
   notes?: string;
   createdAt?: string;
 }

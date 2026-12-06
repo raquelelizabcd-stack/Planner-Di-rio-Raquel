@@ -11,7 +11,9 @@
     "lint": "tsc --noEmit",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
     "test:coverage": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand --coverage",
-    "mkt-mcp": "vercel dev --port 3001"
+    "mkt-mcp": "vercel dev --port 3001",
+    "lint:backend": "tsc --noEmit -p tsconfig.backend.json",
+    "test:bundle-security": "node scripts/check-client-secrets.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",

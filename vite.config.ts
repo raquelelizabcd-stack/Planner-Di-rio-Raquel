@@ -4,12 +4,15 @@ import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, '.', '');
+  const publicEnv = loadEnv(mode, '.', 'VITE_SUPABASE_');
   return {
     plugins: [react(), tailwindcss()],
+    envPrefix: [],
     define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-      'process.env.OPENAI_API_KEY': JSON.stringify(env.OPENAI_API_KEY || env.VITE_OPENAI_API_KEY),
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(publicEnv.VITE_SUPABASE_URL || ''),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(publicEnv.VITE_SUPABASE_ANON_KEY || ''),
+      'process.env.GEMINI_API_KEY': '""',
+      'process.env.OPENAI_API_KEY': '""',
     },
     resolve: {
       alias: {

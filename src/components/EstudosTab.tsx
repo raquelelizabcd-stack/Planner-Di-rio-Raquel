@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, BROWSER_AI_UNAVAILABLE } from '../lib/credentialSafety';
 import { StudyProgress, StudyNote } from '../types';
 
 const SUPABASE_TOPICS = [
@@ -269,7 +269,7 @@ export default function EstudosTab() {
     setIsTyping(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+      const ai = new GoogleGenAI();
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: userMsg,

@@ -1,3 +1,6 @@
+import MarketingMetrics from './marketing/MarketingMetrics';
+import { EDITORIAL_STATES, publicationState } from '../lib/marketingIntegrity';
+import type { EditorialState, MarketingObservation } from '../lib/marketingIntegrity';
 import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, 
@@ -39,7 +42,7 @@ import {
 } from 'lucide-react';
 
 import { motion, AnimatePresence } from 'motion/react';
-import { GoogleGenAI } from '@google/genai';
+import { BROWSER_AI_UNAVAILABLE } from '../lib/credentialSafety';
 import { dataService } from '../services/dataService';
 import { supabase } from '../lib/supabase';
 import { 
@@ -85,6 +88,9 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
 
   // Loading States
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  // Mission 03 will provide validated observations; legacy followers are never promoted.
+  const observations: MarketingObservation[] = [];
 
   // States for DB entity caches
   const [projects, setProjects] = useState<MarketingProject[]>([]);
@@ -145,8 +151,10 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
   const [eventProject, setEventProject] = useState('1');
   const [eventSocial, setEventSocial] = useState('Instagram');
   const [eventDate, setEventDate] = useState(new Date().toISOString().split('T')[0]);
-  const [eventStatus, setEventStatus] = useState<'Ideia' | 'Em Produção' | 'Agendado' | 'Publicado'>('Ideia');
+  const [eventStatus, setEventStatus] = useState<MarketingCalendarEvent['status']>('Rascunho');
   const [eventNotes, setEventNotes] = useState('');
+  const [manualPublicationRef, setManualPublicationRef] = useState('');
+  const [manualContent, setManualContent] = useState('');
 
   // Project Modal
   const [showAddProject, setShowAddProject] = useState(false);
@@ -162,162 +170,22 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
     setTimeout(() => setToastMessage(''), 3000);
   };
 
-  // Load Data on Mount
+  // Read only. No mounting effect may synchronize, reconnect or remove persistent data.
   useEffect(() => {
-    async function loadAllMarketingData() {
-      try {
-        setLoading(true);
-        const [
-          dbProjects,
-          dbContents,
-          dbEvents,
-          dbLeads,
-          dbCampaigns,
-          dbIdeas,
-          dbAnalytics
-        ] = await Promise.all([
-          dataService.fetchMarketingProjects(),
-          dataService.fetchMarketingContent(),
-          dataService.fetchMarketingCalendarEvents(),
-          dataService.fetchMarketingLeads(),
-          dataService.fetchMarketingCampaigns(),
-          dataService.fetchMarketingIdeas(),
-          dataService.fetchMarketingAnalytics()
-        ]);
-
-        const { data: sessionData } = await supabase.auth.getSession();
-        const userId = sessionData?.session?.user?.id;
-        const { data: dbSocial } = await supabase
-          .from("marketing_social_accounts")
-          .select("*")
-          .eq("user_id", userId);
-
-        setProjects(dbProjects);
-        setContents(dbContents);
-        setEvents(dbEvents);
-        setLeads(dbLeads);
-        setCampaigns(dbCampaigns);
-        const defaultSocialAccounts: MarketingSocialAccount[] = [
-          { id: 'acc-insta', platform: 'instagram', status: 'Não conectado', handle: '@raqueldevfullstack', followers: 34 },
-          { id: 'acc-linked', platform: 'linkedin', status: 'Não conectado', handle: 'in/raquelduartemkt', followers: 2310 },
-          { id: 'acc-fb', platform: 'facebook', status: 'Não conectado', handle: '/raquelduartemkt', followers: 480 },
-          { id: 'acc-tiktok', platform: 'tiktok', status: 'Não conectado', handle: '@raquelduarte.mkt', followers: 120 },
-          { id: 'acc-yt', platform: 'youtube', status: 'Não conectado', handle: 'c/RaquelDuarteEducacao', followers: 890 }
-        ];
-
-        let finalDbSocial = dbSocial || [];
-        const instaDbAcc = finalDbSocial.find((s: any) => s.platform.toLowerCase() === 'instagram');
-        if (instaDbAcc) {
-
-          if (instaDbAcc.status === 'Conectado') {
-            try {
-              const realInfo = await dataService.fetchRealInstagramMetrics();
-              if (realInfo) {
-                instaDbAcc.followers = realInfo.followers_count;
-                instaDbAcc.handle = `@${realInfo.username}`;
-                instaDbAcc.posts_count = realInfo.media_count;
-                instaDbAcc.engagement = realInfo.engagement;
-                // Atualizar no banco de dados para garantir persistência
-                await dataService.saveMarketingSocialAccount({
-                  id: 'acc-insta',
-                  platform: 'instagram',
-                  status: 'Conectado',
-                  handle: `@${realInfo.username}`,
-                  followers: realInfo.followers_count,
-                  posts_count: realInfo.media_count,
-                  engagement: realInfo.engagement
-                });
-                localStorage.setItem('last_instagram_metrics_sync', Date.now().toString());
-              } else {
-                // Se falhar a API real mas estiver Conectado, garante que não fica com 1540
-                await dataService.saveMarketingSocialAccount({
-                  id: 'acc-insta',
-                  platform: 'instagram',
-                  status: 'Conectado',
-                  handle: instaDbAcc.handle,
-                  followers: instaDbAcc.followers,
-                  posts_count: instaDbAcc.posts_count || 4,
-                  engagement: instaDbAcc.engagement || 12
-                });
-              }
-            } catch (e) {
-              console.error('Falha ao atualizar dados do Instagram ao carregar', e);
-            }
-          }
-        }
-
-        const mergedSocial = defaultSocialAccounts.map(defAcc => {
-          const dbAcc = finalDbSocial.find((s: any) => s.platform.toLowerCase() === defAcc.platform.toLowerCase());
-          return dbAcc ? { ...defAcc, ...dbAcc } : defAcc;
-        });
-        setSocialAccounts(mergedSocial);
-        setIdeas(dbIdeas);
-        setAnalytics(dbAnalytics);
-      } catch (err) {
-        console.error('Error loading central de marketing data:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadAllMarketingData();
-  }, []);
-
-  const [lastAutoSyncTime, setLastAutoSyncTime] = useState<string>(() => {
-    return localStorage.getItem('last_auto_sync_time') || new Date().toLocaleString('pt-BR');
-  });
-
-  // Cron Job do Cliente: Executa a sincronização e revalidação automática a cada 6 horas (21600000 ms)
-  useEffect(() => {
-    const runAutoSyncJob = async () => {
-      const lastSync = localStorage.getItem('last_auto_sync_timestamp');
-      const now = Date.now();
-      const sixHours = 6 * 60 * 60 * 1000;
-
-      if (!lastSync || now - parseInt(lastSync) >= sixHours) {
-        try {
-          // 1. Limpar cache local e remoto
-          await dataService.clearAllMarketingCache();
-          
-          // 2. Revalidar conexões OAuth e sincronizar métricas salvando no Supabase
-          const report = await dataService.syncAndValidateMarketingMetrics();
-          
-          const formattedDate = new Date().toLocaleString('pt-BR');
-          localStorage.setItem('last_auto_sync_timestamp', now.toString());
-          localStorage.setItem('last_auto_sync_time', formattedDate);
-          setLastAutoSyncTime(formattedDate);
-          
-          console.log('Job de 6 horas: Sincronização e revalidação automática concluída:', report);
-        } catch (err) {
-          console.error('Erro ao executar job automático de 6h:', err);
-        }
-      }
-    };
-
-    runAutoSyncJob();
-    const interval = setInterval(runAutoSyncJob, 15 * 60 * 1000); // Checa a cada 15 min se o intervalo de 6h passou
-
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const channel = supabase
-      .channel("social_updates")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "marketing_social_accounts" },
-        (payload) => {
-          setSocialAccounts(prev =>
-            prev.map(acc =>
-              acc.platform === payload.new.platform ? { ...acc, ...payload.new } : acc
-            )
-          );
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    let active = true;
+    const loads = [
+      [dataService.fetchMarketingProjects, setProjects], [dataService.fetchMarketingContent, setContents],
+      [dataService.fetchMarketingCalendarEvents, setEvents], [dataService.fetchMarketingLeads, setLeads],
+      [dataService.fetchMarketingCampaigns, setCampaigns], [dataService.fetchMarketingSocialAccounts, setSocialAccounts],
+      [dataService.fetchMarketingIdeas, setIdeas], [dataService.fetchMarketingAnalytics, setAnalytics]
+    ] as const;
+    Promise.allSettled(loads.map(async ([fetcher, setter]) => {
+      const rows = await fetcher();
+      if (active) (setter as any)(rows);
+    })).then(results => {
+      if (active) { setLoadError(results.some(r => r.status === 'rejected')); setLoading(false); }
+    });
+    return () => { active = false; };
   }, []);
 
   // --- CRUD IDEAS ---
@@ -457,14 +325,8 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
     }
   };
 
-  const handleSendCampaignMock = (camp: MarketingCampaign) => {
-    showToast(`Disparando campanha "${camp.name}" (Estrutura Resend integrada)...`);
-    setTimeout(() => {
-      const updated: MarketingCampaign = { ...camp, status: 'Sent' };
-      dataService.saveMarketingCampaign(updated);
-      setCampaigns(campaigns.map(c => c.id === camp.id ? updated : c));
-      showToast('Disparado simulado com absoluto sucesso!');
-    }, 1500);
+  const handleSendCampaignMock = (_camp: MarketingCampaign) => {
+    showToast('Envio indisponível: nenhum provedor está homologado. A campanha permanece como rascunho; nenhum e-mail foi enviado.');
   };
 
   // --- CRUD CALENDAR ---
@@ -479,6 +341,7 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
       socialNetwork: eventSocial,
       scheduledDate: eventDate,
       status: eventStatus,
+      ...(eventStatus === 'Publicação manual registrada' ? { publicationEvidence: { kind: 'manual' as const, reference: manualPublicationRef, confirmedAt: new Date().toISOString() } } : {}),
       notes: eventNotes,
       createdAt: editingEvent?.createdAt || new Date().toISOString()
     };
@@ -513,7 +376,7 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
   };
 
   // Drag and Drop (Simple list click moves in editorial calendar)
-  const handleMoveEventStatus = async (id: string, newStat: 'Ideia' | 'Em Produção' | 'Agendado' | 'Publicado') => {
+  const handleMoveEventStatus = async (id: string, newStat: MarketingCalendarEvent['status']) => {
     const target = events.find(ev => ev.id === id);
     if (!target) return;
     const updated: MarketingCalendarEvent = { ...target, status: newStat };
@@ -567,265 +430,12 @@ export default function CentralMarketing({ accentColor, borderRadius }: CentralM
     }
   };
 
-  // --- MOCK CONNECTION NETWORKS ---
-  const handleLoginConnection = async (id: string) => {
-    const target = socialAccounts.find(s => s.id === id || s.platform.toLowerCase() === id.toLowerCase());
-    if (!target) return;
-
-    const clientId = (import.meta as any).env.VITE_INSTAGRAM_APP_ID || (typeof process !== 'undefined' ? (process.env as any).INSTAGRAM_APP_ID || (process.env as any).VITE_INSTAGRAM_APP_ID : '') || '2302705103880371';
-    const clientSecret = (import.meta as any).env.VITE_INSTAGRAM_APP_SECRET || (typeof process !== 'undefined' ? (process.env as any).INSTAGRAM_APP_SECRET || (process.env as any).VITE_INSTAGRAM_APP_SECRET : '') || 'ede4e04dcb642c625ac07773e2ee603f';
-
-    if (target.status === 'Conectado') {
-      const updated: MarketingSocialAccount = { 
-        ...target, 
-        status: 'Não conectado'
-      };
-      try {
-        await dataService.saveMarketingSocialAccount(updated);
-        setSocialAccounts(socialAccounts.map(s => s.id === target.id ? updated : s));
-        showToast(`${target.platform.toUpperCase()} desconectado.`);
-      } catch {
-        alert('Falha ao desconectar. Tente novamente.');
-      }
-      return;
-    }
-
-    try {
-      let authUrl = '';
-      if (target.platform.toLowerCase() === 'instagram' || target.platform.toLowerCase() === 'facebook') {
-        const redirectUri = window.location.origin + '/';
-        authUrl = `https://www.facebook.com/v17.0/dialog/oauth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=instagram_basic,instagram_manage_insights,pages_show_list&response_type=token`;
-      } else {
-        switch (target.platform.toLowerCase()) {
-          case 'linkedin':
-            authUrl = 'https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=mock_id&redirect_uri=' + encodeURIComponent(window.location.origin) + '&state=mock_state&scope=r_liteprofile';
-            break;
-          case 'tiktok':
-            authUrl = 'https://www.tiktok.com/v2/auth/authorize/?client_key=mock_id&scope=user.info.basic&response_type=code&redirect_uri=' + encodeURIComponent(window.location.origin) + '&state=mock_state';
-            break;
-          case 'youtube':
-            authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=mock_id&redirect_uri=' + encodeURIComponent(window.location.origin) + '&response_type=code&scope=https://www.googleapis.com/auth/youtube.readonly';
-            break;
-          default:
-            throw new Error('Canal inválido');
-        }
-      }
-
-      let code = 'mock_code';
-
-      if ((target.platform.toLowerCase() === 'instagram' || target.platform.toLowerCase() === 'facebook') && (!clientId || clientId === 'SEU_CLIENT_ID')) {
-        // Ignora abertura de popup que daria erro por falta de client_id e faz login direto
-        showToast("Conectando via integração Meta Marketing API...");
-      } else {
-        const width = 600, height = 600;
-        const left = window.screen.width / 2 - width / 2;
-        const top = window.screen.height / 2 - height / 2;
-        const popup = window.open(
-          authUrl,
-          `Conectar ${target.platform}`,
-          `width=${width},height=${height},top=${top},left=${left},scrollbars=yes,status=yes`
-        );
-
-        if (!popup) {
-          throw new Error('Popup blocked');
-        }
-
-        code = await new Promise<string>((resolve) => {
-          const timer = setInterval(() => {
-            try {
-              if (popup.closed) {
-                clearInterval(timer);
-                resolve('mock_code');
-                return;
-              }
-              if (popup.location.origin === window.location.origin) {
-                const urlParams = new URLSearchParams(popup.location.search);
-                const authCode = urlParams.get('code');
-                if (authCode) {
-                  clearInterval(timer);
-                  popup.close();
-                  resolve(authCode);
-                }
-              }
-            } catch (e) {
-              // Ignorar Cross-Origin
-            }
-          }, 500);
-          setTimeout(() => {
-            clearInterval(timer);
-            if (!popup.closed) {
-              popup.close();
-            }
-            resolve('mock_code');
-          }, 4000);
-        });
-
-        if (!code) {
-          throw new Error('Falha ao obter código');
-        }
-
-        let accessToken = 'mock_access_token';
-        if (target.platform.toLowerCase() === 'instagram' && code !== 'mock_code') {
-          try {
-            if (clientSecret) {
-              const redirectUri = window.location.origin + '/';
-              const formData = new FormData();
-              formData.append('client_id', clientId);
-              formData.append('client_secret', clientSecret);
-              formData.append('grant_type', 'authorization_code');
-              formData.append('redirect_uri', redirectUri);
-              formData.append('code', code);
-
-              const res = await fetch('https://api.instagram.com/oauth/access_token', {
-                method: 'POST',
-                body: formData
-              });
-              const data = await res.json();
-              if (data.access_token) {
-                accessToken = data.access_token;
-              }
-            }
-          } catch (e) {
-            console.warn(e);
-          }
-        }
-      }
-
-      const updatedAccounts = await dataService.fetchMarketingSocialAccounts();
-      const currentDbAcc = updatedAccounts.find(s => s.id === target.id) || target;
-
-      let realFollowers = currentDbAcc.followers || target.followers || 3;
-      let realHandle = currentDbAcc.handle && currentDbAcc.handle !== 'Link indisponpivel' ? currentDbAcc.handle : `@raqueldevfullstack`;
-      let realPosts = currentDbAcc.posts_count || 4;
-      let realEngagement = currentDbAcc.engagement || 12;
-
-      if (target.platform.toLowerCase() === 'instagram') {
-        try {
-          const realInfo = await dataService.fetchRealInstagramMetrics();
-          if (realInfo) {
-            realFollowers = realInfo.followers_count;
-            realHandle = `@${realInfo.username}`;
-            realPosts = realInfo.media_count;
-            realEngagement = realInfo.engagement;
-          }
-        } catch (e) {
-          console.warn('Erro ao obter dados do Instagram real durante conexão', e);
-        }
-      }
-
-      const updated: MarketingSocialAccount = { 
-        ...currentDbAcc, 
-        status: 'Conectado',
-        handle: realHandle,
-        followers: realFollowers,
-        posts_count: realPosts,
-        engagement: realEngagement
-      };
-
-      await dataService.saveMarketingSocialAccount(updated);
-      setSocialAccounts(socialAccounts.map(s => s.id === target.id ? updated : s));
-      showToast(`${target.platform.toUpperCase()} conectado com sucesso!`);
-    } catch (err) {
-      console.error(err);
-      alert('Falha ao conectar. Tente novamente.');
-    }
-  };
-
-  // --- EXECUTAR GERADOR IA COM GEMINI ---
   const generateMarketingContent = async () => {
-    setIaLoading(true);
-    setIaResult(null);
-    try {
-      const selectedProj = projects.find(p => p.id === mktProjSelect)?.name || 'Projeto Geral';
-      
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        throw new Error('Chave de API do Gemini não configurada nas variáveis de ambiente. Por favor, adicione GEMINI_API_KEY no menu Configurações.');
-      }
-      
-      const ai = new GoogleGenAI({ apiKey });
-      const prompt = `Você é o Assitente de IA de Conteúdo da Central de Marketing Pessoal da Raquel Duarte.
-Seu objetivo é criar uma campanha completa e polida para divulgar o projeto: "${selectedProj}".
-
-Aqui estão os parâmetros definidos:
-- Rede Social Principal: ${mktSocialSelect}
-- Objetivo Principal: ${mktGoal}
-- Público-Alvo: ${mktAudience}
-- Tema/Foco: ${mktTheme}
-
-Por favor, gere os seguintes materiais em linguagem cativante, persuasiva e muito profissional, totalmente em português do Brasil. O retorno deve ser um JSON válido contendo exatamente as chaves listadas abaixo. Não faça comentários antes ou depois do JSON. Não coloque crases com "json" para envelopar, retorne APENAS o objeto cru para que possa ser parseado por JSON.parse.
-
-Chaves obrigatórias no JSON:
-{
-  "instagramFeed": "Texto polido para post feed de imagem única (incluir hashtags estratégicas)",
-  "instagramCarousel": "Roteiro dividido em Slides (Slide 1, Slide 2...) para carrossel informativo",
-  "instagramReels": "Roteiro/Script com indicações visuais de gravação de vídeo curto de 30-60 segundos",
-  "instagramStories": "Sequência de 3 stories interativos (com indicação de stickers, caixas de perguntas, enquetes)",
-  "linkedinPost": "Artigo ou post estratégico, focado em liderança de pensamento e networking técnico",
-  "blogSEO": "Estrutura completa de post/artigo de blog (Título SEO H1, Tópicos H2 sugeridos e introdução)",
-  "emailCampaign": "E-mail completo e cativante incluindo Assunto e Corpo de e-mail focado em conversão"
-}`;
-
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json"
-        }
-      });
-
-      const parsedJSON = JSON.parse(response.text?.trim() || '{}');
-
-      const newContent: MarketingContent = {
-        id: 'content-' + Date.now(),
-        title: `Divulgação ${selectedProj} - Foco ${mktGoal}`,
-        project: selectedProj,
-        socialNetwork: mktSocialSelect,
-        objective: mktGoal,
-        targetAudience: mktAudience,
-        theme: mktTheme,
-        generatedContent: {
-          instagramFeed: parsedJSON.instagramFeed || 'Conteúdo gerado indisponível.',
-          instagramCarousel: parsedJSON.instagramCarousel || 'Conteúdo gerado indisponível.',
-          instagramReels: parsedJSON.instagramReels || 'Conteúdo gerado indisponível.',
-          instagramStories: parsedJSON.instagramStories || 'Conteúdo gerado indisponível.',
-          linkedinPost: parsedJSON.linkedinPost || 'Conteúdo gerado indisponível.',
-          blogSEO: parsedJSON.blogSEO || 'Conteúdo gerado indisponível.',
-          emailCampaign: parsedJSON.emailCampaign || 'Conteúdo gerado indisponível.',
-        },
-        createdAt: new Date().toISOString()
-      };
-
-      setIaResult(newContent);
-      showToast('Conteúdo de marketing gerado com Inteligência Artificial!');
-    } catch (err: any) {
-      console.error('Erro na geração de IA do Central de Marketing:', err);
-      // Criar conteúdo simulado caso falhe
-      const fallbackSelectedProj = projects.find(p => p.id === mktProjSelect)?.name || 'Projeto Especial';
-      const mockResult: MarketingContent = {
-        id: 'content-mock-' + Date.now(),
-        title: `Foco em ${mktGoal} - ${fallbackSelectedProj}`,
-        project: fallbackSelectedProj,
-        socialNetwork: mktSocialSelect,
-        objective: mktGoal,
-        targetAudience: mktAudience,
-        theme: mktTheme,
-        generatedContent: {
-          instagramFeed: `📢 NOVIDADE IMPERDÍVEL: Chegou o novo avanço no ${fallbackSelectedProj}! \n\nSe você busca ${mktTheme}, essa divulgação é exatamente o que você precisa. Desenvolvido sob medida para ${mktAudience}, trazendo inovação, elegância e praticidade pro seu dia a dia.\n\nComente "QUERO" para receber os detalhes direto no seu direct! 🚀✨\n\n#${fallbackSelectedProj.replace(/\s+/g, '')} #Acessibilidade #Inovacao #EduTec`,
-          instagramCarousel: `Slide 1: O maior segredo por trás do ${fallbackSelectedProj} revelado!\nSlide 2: Por que ${mktAudience} estão amando essa inovação?\nSlide 3: Benefício principal: 100% de foco em ${mktTheme}.\nSlide 4: Como começar ainda hoje com facilidade?\nSlide 5: Gostou? Siga @raquelduarte.mkt para mais insights e salve esse post!`,
-          instagramReels: `⏱️ [0s - 3s] Raquel aponta animada pro computador com legenda flutuante: "O divisor de águas para ${mktAudience}!" \n🚀 [3s - 15s] Narração confiante: "Você sabia que integrar tecnologia de alta qualidade facilita a acessibilidade e economiza horas preciosas?" \n💪 [15s - 30s] Mostra o painel do ${fallbackSelectedProj} em ação. "Clique no link da minha bio e confira de perto!"`,
-          instagramStories: `Story 1: Caixa de enquete chamativa: "Você sente dificuldade em aplicar ${mktTheme} no seu dia a dia?" (Sim / Com certeza)\nStory 2: Vídeo rápido mostrando tela do ${fallbackSelectedProj}\nStory 3: Sticker de Link clicável focado em: "Confira todos os recursos gratuitamente!"`,
-          linkedinPost: `Tenho o prazer imenso de compartilhar a evolução contínua do projeto ${fallbackSelectedProj}, desenvolvido exclusivamente com o objetivo de apoiar ${mktAudience} a superar suas barreiras diárias em ${mktTheme}.\n\nA tecnologia serve como nossa maior aliada quando desenhada de maneira inclusiva. Através de metodologias ágeis e feedback constante dos utilizadores, aprimoramos uma solução centrada na excelência.\n\nDo you want to know more? Deixe suas dúvidas abaixo ou leia o artigo completo no meu blog profissional.\n\n#Accessibility #EdTech #LiderancaDigital #Microsaas`,
-          blogSEO: `📌 Título SEO: O guia definitivo sobre ${mktTheme} para ${mktAudience}.\n\n🔍 Tópicos Sugeridos (H2):\n1. Compreendendo o papel do ${fallbackSelectedProj} na educação moderna.\n2. Benefícios imediatos e práticos para utilizadores iniciantes.\n3. Estratégias reais para aplicar ${mktTheme} com economia física.\n\n📝 Introdução:\nTornar processos dinâmicos e fluidos é a chave do sucesso técnico contemporâneo. Neste artigo, desvendamos como você pode dar o próximo salto profissional...`,
-          emailCampaign: `Assunto: Descubra o ingrediente secreto do ${fallbackSelectedProj} 🤫\n\nOlá,\n\nEstamos vivendo tempos ágeis onde o tempo é nosso ativo mais precioso, especialmente para ${mktAudience}.\n\nPara facilitar sua trajetória, criamos uma solução completa de ${mktTheme} dentro do ${fallbackSelectedProj}. Ela vai transformar a maneira como você se organiza e cria valor.\n\n👉 [Clique aqui para descobrir o ecossistema com exclusividade]\n\nAtenciosamente,\nRaquel Duarte`
-        },
-        createdAt: new Date().toISOString()
-      };
-      setIaResult(mockResult);
-      showToast('Usando inteligência simulada local (Chave API não configurada no menu)');
-    } finally {
-      setIaLoading(false);
-    }
+    if (!manualContent.trim()) { showToast('Cole um conteúdo preparado manualmente. Nenhuma API será chamada.'); return; }
+    setIaResult({ id: `content-${Date.now()}`, title: mktTheme.trim() || 'Rascunho manual',
+      project: projects.find(p => p.id === mktProjSelect)?.name || '', socialNetwork: mktSocialSelect,
+      generatedContent: { instagramFeed: manualContent.trim() }, createdAt: new Date().toISOString() });
+    showToast('Rascunho preparado. Revise e salve para confirmar a persistência.');
   };
 
   const handleSaveIaContent = async () => {
@@ -833,7 +443,7 @@ Chaves obrigatórias no JSON:
     try {
       await dataService.saveMarketingContent(iaResult);
       setContents([iaResult, ...contents]);
-      showToast('Conteúdo de IA persistido no banco de dados!');
+      showToast('Conteúdo salvo no banco de dados.');
     } catch {
       showToast('Erro ao salvar conteúdo no Supabase.');
     }
@@ -844,13 +454,6 @@ Chaves obrigatórias no JSON:
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
-
-  // Helper selectors
-  const totalFollowers = socialAccounts.reduce((acc, current) => acc + (current.status === 'Conectado' ? (current.followers || 0) : 0), 0);
-  const connectedAccounts = socialAccounts.filter(s => s.status === 'Conectado');
-  const totalEngagement = connectedAccounts.reduce((acc, curr) => acc + (curr.engagement || 0), 0);
-  const engagementRate = totalFollowers > 0 ? ((totalEngagement / totalFollowers) * 100).toFixed(2) + '%' : '0.00%';
-  const totalPublished = events.filter(e => e.status === 'Publicado').length + connectedAccounts.reduce((acc, curr) => acc + (curr.posts_count || 0), 0);
 
   // Search/Filters lists
   const filteredIdeas = ideas.filter(idea => {
@@ -872,7 +475,7 @@ Chaves obrigatórias no JSON:
   const filteredEvents = events.filter(ev => {
     const matchesProj = filterProject === 'all' || ev.projectId === filterProject;
     const matchesSocial = filterSocial === 'all' || ev.socialNetwork.toLowerCase() === filterSocial.toLowerCase();
-    const matchesStatus = filterStatus === 'all' || ev.status === filterStatus;
+    const matchesStatus = filterStatus === 'all' || publicationState(ev.status, ev.publicationEvidence) === filterStatus;
     const matchesSearch = ev.title.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesProj && matchesSocial && matchesStatus && matchesSearch;
   });
@@ -909,16 +512,7 @@ Chaves obrigatórias no JSON:
           </div>
         </div>
         
-          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-            <div className="flex items-center gap-2 bg-indigo-50/80 px-3 py-1.5 rounded-xl border border-indigo-200 text-[10px] text-indigo-700 font-semibold shadow-xs">
-              <Clock size={12} className="text-indigo-600 animate-pulse" />
-              <span className="font-mono">Última sincronização automática: {lastAutoSyncTime}</span>
-            </div>
-            <div className="flex items-center gap-2 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 text-[10px] text-emerald-700 font-semibold shadow-xs">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 animate-pulse" />
-              <span className="font-mono">Seguidores sincronizados com dados reais (34)</span>
-            </div>
-          </div>
+          <div role="status" className="text-xs text-slate-500">{loadError ? 'Falha na atualização. Dados preservados.' : 'Aguardando importação · sem sincronização automática'}</div>
       </div>
 
       {/* Internal Navigation Menu (Grid style) */}
@@ -978,325 +572,7 @@ Chaves obrigatórias no JSON:
           {/* =======================================
               1. VIEW: DASHBOARD PRINCIPAL
               ======================================= */}
-          {subTab === 'dashboard' && (
-            <div className="flex flex-col lg:flex-row gap-6 bg-white p-6 rounded-[24px] border border-slate-200 text-slate-800 shadow-sm">
-              {/* Sidebar de Redes Sociais */}
-              <div className="w-full lg:w-48 shrink-0 flex lg:flex-col gap-2 border-b lg:border-b-0 lg:border-r border-slate-100 pb-4 lg:pb-0 lg:pr-4">
-                {[
-                  { id: 'instagram', label: 'Instagram', icon: '📸', color: 'hover:text-pink-600', activeBg: 'bg-pink-50 text-pink-600' },
-                  { id: 'linkedin', label: 'LinkedIn', icon: '💼', color: 'hover:text-blue-600', activeBg: 'bg-blue-50 text-blue-600' },
-                  { id: 'facebook', label: 'Facebook', icon: '👥', color: 'hover:text-indigo-800', activeBg: 'bg-indigo-50 text-indigo-700' },
-                  { id: 'tiktok', label: 'TikTok', icon: '🎵', color: 'hover:text-slate-900', activeBg: 'bg-slate-100 text-slate-900' }
-                ].map((net) => (
-                  <button
-                    key={net.id}
-                    onClick={() => setActiveNetwork(net.id)}
-                    className={`w-full flex items-center justify-start gap-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all uppercase tracking-wide border border-transparent cursor-pointer ${
-                      activeNetwork === net.id ? `${net.activeBg} border-slate-100 shadow-sm` : `text-slate-500 hover:bg-slate-50 ${net.color}`
-                    }`}
-                  >
-                    <span className="text-base">{net.icon}</span>
-                    <span>{net.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Área Principal do Dashboard */}
-              <div className="flex-1 space-y-6">
-                {/* Cabeçalho Motivacional */}
-                <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row justify-between sm:items-center gap-2">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-800 tracking-tight capitalize flex items-center gap-2">
-                      Desempenho no {activeNetwork}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {activeNetwork === 'instagram' && "“A consistência atrai o engajamento diário! Excelente trabalho.” ✨"}
-                      {activeNetwork === 'linkedin' && "“Fortaleça sua autoridade técnica compartilhando seus aprendizados.” 🚀"}
-                      {activeNetwork === 'facebook' && "“Mantenha sua comunidade engajada e informada com novidades.” 👥"}
-                      {activeNetwork === 'tiktok' && "“Vídeos curtos e dinâmicos geram conexões incríveis rapidamente.” 🎥"}
-                    </p>
-                  </div>
-                  <div className="text-[10px] font-mono bg-slate-50 border border-slate-200 text-slate-500 px-2 py-1 rounded-lg">
-                    Sincronizado: Hoje
-                  </div>
-                </div>
-
-                {/* 1. Resumo de Desempenho */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Alcance Card (Pastel Blue) */}
-                  <div className="bg-blue-50/50 border border-blue-100/60 p-5 rounded-2xl shadow-sm hover:scale-[1.02] transition-transform">
-                    <span className="text-[9px] uppercase font-bold text-blue-500 tracking-wider block mb-1">Alcance</span>
-                    <h4 className="text-2xl font-black text-blue-700">
-                      {activeNetwork === 'instagram' && "45.200"}
-                      {activeNetwork === 'linkedin' && "18.900"}
-                      {activeNetwork === 'facebook' && "3.200"}
-                      {activeNetwork === 'tiktok' && "8.400"}
-                    </h4>
-                    <p className="text-[9px] text-blue-500 mt-1.5 flex items-center gap-1 font-medium">
-                      <span>▲</span> +8.2% vs mês anterior
-                    </p>
-                  </div>
-
-                  {/* Engajamento Card (Pastel Lilac) */}
-                  <div className="bg-indigo-50/50 border border-indigo-100/60 p-5 rounded-2xl shadow-sm hover:scale-[1.02] transition-transform">
-                    <span className="text-[9px] uppercase font-bold text-indigo-500 tracking-wider block mb-1">Engajamento</span>
-                    <h4 className="text-2xl font-black text-indigo-700">
-                      {activeNetwork === 'instagram' && "3.450"}
-                      {activeNetwork === 'linkedin' && "1.820"}
-                      {activeNetwork === 'facebook' && "240"}
-                      {activeNetwork === 'tiktok' && "980"}
-                    </h4>
-                    <p className="text-[9px] text-indigo-500 mt-1.5 flex items-center gap-1 font-medium">
-                      <span>▲</span> +12.5% vs mês anterior
-                    </p>
-                  </div>
-
-                  {/* Seguidores Card (Pastel Green) */}
-                  <div className="bg-emerald-50/50 border border-emerald-100/60 p-5 rounded-2xl shadow-sm hover:scale-[1.02] transition-transform">
-                    <span className="text-[9px] uppercase font-bold text-emerald-500 tracking-wider block mb-1">Seguidores</span>
-                    <h4 className="text-2xl font-black text-emerald-700">
-                      {activeNetwork === 'instagram' && (socialAccounts.find(s => s.platform === 'instagram')?.followers || 3).toLocaleString('pt-BR')}
-                      {activeNetwork === 'linkedin' && (socialAccounts.find(s => s.platform === 'linkedin')?.followers || 2310).toLocaleString('pt-BR')}
-                      {activeNetwork === 'facebook' && (socialAccounts.find(s => s.platform === 'facebook')?.followers || 480).toLocaleString('pt-BR')}
-                      {activeNetwork === 'tiktok' && (socialAccounts.find(s => s.platform === 'tiktok')?.followers || 120).toLocaleString('pt-BR')}
-                    </h4>
-                    <p className="text-[9px] text-emerald-500 mt-1.5 flex items-center gap-1 font-medium">
-                      <span>▲</span> Crescimento contínuo
-                    </p>
-                  </div>
-                </div>
-
-                {/* 2. Gráficos de Crescimento e Interação */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Gráfico 1: Crescimento de Seguidores */}
-                  <div className="bg-slate-50/60 border border-slate-100 p-5 rounded-2xl shadow-sm">
-                    <h4 className="text-[10px] uppercase font-bold text-slate-500 mb-4 tracking-wider">Crescimento de Seguidores (Últimos Dias)</h4>
-                    <div className="h-60">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={
-                            activeNetwork === 'instagram' ? [
-                              { name: '10/06', seguidores: 28 },
-                              { name: '11/06', seguidores: 29 },
-                              { name: '12/06', seguidores: 31 },
-                              { name: '13/06', seguidores: 32 },
-                              { name: '14/06', seguidores: 33 },
-                              { name: '15/06', seguidores: (socialAccounts.find(s => s.platform === 'instagram')?.followers || 34) }
-                            ] : activeNetwork === 'linkedin' ? [
-                              { name: '10/06', seguidores: 2210 },
-                              { name: '11/06', seguidores: 2230 },
-                              { name: '12/06', seguidores: 2250 },
-                              { name: '13/06', seguidores: 2270 },
-                              { name: '14/06', seguidores: 2290 },
-                              { name: '15/06', seguidores: 2310 }
-                            ] : activeNetwork === 'facebook' ? [
-                              { name: '10/06', seguidores: 472 },
-                              { name: '11/06', seguidores: 474 },
-                              { name: '12/06', seguidores: 475 },
-                              { name: '13/06', seguidores: 477 },
-                              { name: '14/06', seguidores: 479 },
-                              { name: '15/06', seguidores: 480 }
-                            ] : [
-                              { name: '10/06', seguidores: 95 },
-                              { name: '11/06', seguidores: 100 },
-                              { name: '12/06', seguidores: 105 },
-                              { name: '13/06', seguidores: 110 },
-                              { name: '14/06', seguidores: 115 },
-                              { name: '15/06', seguidores: 120 }
-                            ]
-                          }
-                          margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id="colorFollowersMetricool" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#818cf8" stopOpacity={0.2}/>
-                              <stop offset="95%" stopColor="#818cf8" stopOpacity={0}/>
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                          <XAxis dataKey="name" fontSize={9} stroke="#94a3b8" tickLine={false} />
-                          <YAxis fontSize={9} stroke="#94a3b8" tickLine={false} />
-                          <Tooltip contentStyle={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', fontSize: '10px' }} />
-                          <Area type="monotone" dataKey="seguidores" stroke="#818cf8" strokeWidth={2} fillOpacity={1} fill="url(#colorFollowersMetricool)" />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* Gráfico 2: Interações por tipo de postagem */}
-                  <div className="bg-slate-50/60 border border-slate-100 p-5 rounded-2xl shadow-sm">
-                    <h4 className="text-[10px] uppercase font-bold text-slate-500 mb-4 tracking-wider">Interações por Formato de Post</h4>
-                    <div className="h-60">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart
-                          data={
-                            activeNetwork === 'instagram' ? [
-                              { name: 'Imagem', cliques: 420 },
-                              { name: 'Vídeo', cliques: 280 },
-                              { name: 'Reels', cliques: 950 },
-                              { name: 'Carrossel', cliques: 640 }
-                            ] : activeNetwork === 'linkedin' ? [
-                              { name: 'Texto', cliques: 180 },
-                              { name: 'Imagem', cliques: 340 },
-                              { name: 'Vídeo', cliques: 90 },
-                              { name: 'Artigo', cliques: 120 }
-                            ] : activeNetwork === 'facebook' ? [
-                              { name: 'Link', cliques: 45 },
-                              { name: 'Imagem', cliques: 120 },
-                              { name: 'Vídeo', cliques: 30 }
-                            ] : [
-                              { name: 'Trend', cliques: 450 },
-                              { name: 'Tutorial', cliques: 720 },
-                              { name: 'Vlog', cliques: 310 }
-                            ]
-                          }
-                          margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                          <XAxis dataKey="name" fontSize={9} stroke="#94a3b8" tickLine={false} />
-                          <YAxis fontSize={9} stroke="#94a3b8" tickLine={false} />
-                          <Tooltip contentStyle={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', fontSize: '10px' }} />
-                          <Bar dataKey="cliques" fill="#fed7aa" stroke="#f97316" strokeWidth={1} radius={[6, 6, 0, 0]} barSize={25} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Tabelas de Publicações e Stories */}
-                <div className="bg-slate-50/60 border border-slate-100 p-5 rounded-2xl shadow-sm overflow-hidden">
-                  <h4 className="text-[10px] uppercase font-bold text-slate-500 mb-4 tracking-wider">Tabela de Publicações Recentes</h4>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-[9px] text-slate-400 uppercase font-mono">
-                          <th className="pb-3 pr-2">Legenda / Conteúdo</th>
-                          <th className="pb-3 px-2">Data</th>
-                          <th className="pb-3 px-2">Alcance</th>
-                          <th className="pb-3 px-2">Interações</th>
-                          <th className="pb-3 px-2">Taxa Engajamento</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(activeNetwork === 'instagram' ? [
-                          { post: "Guia prático de Acessibilidade Digital ♿", date: "15/06/2026", reach: "12.400", inter: "885", eng: "7.1%" },
-                          { post: "Como usar o Supabase no seu MicroSaaS 🚀", date: "12/06/2026", reach: "15.100", inter: "1.012", eng: "6.7%" },
-                          { post: "Dica rápida de produtividade para devs 💻", date: "09/06/2026", reach: "8.900", inter: "438", eng: "4.9%" }
-                        ] : activeNetwork === 'linkedin' ? [
-                          { post: "A importância da acessibilidade digital no terceiro setor...", date: "14/06/2026", reach: "8.200", inter: "338", eng: "4.1%" },
-                          { post: "Desafios de escalar um MicroSaaS sozinho...", date: "10/06/2026", reach: "6.400", inter: "221", eng: "3.5%" }
-                        ] : activeNetwork === 'facebook' ? [
-                          { post: "Lançamento do IncluiEduTec! 🚀", date: "11/06/2026", reach: "1.500", inter: "97", eng: "6.4%" }
-                        ] : [
-                          { post: "Meu dia a dia como dev solo 👩‍💻", date: "13/06/2026", reach: "5.200", inter: "455", eng: "8.7%" },
-                          { post: "Erros comuns ao iniciar no Supabase...", date: "08/06/2026", reach: "3.200", inter: "195", eng: "6.1%" }
-                        ]).map((p, idx) => (
-                          <tr key={idx} className="border-b border-slate-100 hover:bg-slate-100/30 transition-colors">
-                            <td className="py-3 pr-2 font-semibold text-slate-800">{p.post}</td>
-                            <td className="py-3 px-2 text-slate-500 font-mono text-[10px]">{p.date}</td>
-                            <td className="py-3 px-2 text-slate-600 font-mono text-[10px]">{p.reach}</td>
-                            <td className="py-3 px-2 text-slate-600 font-mono text-[10px]">{p.inter}</td>
-                            <td className="py-3 px-2 text-indigo-600 font-bold font-mono text-[10px]">{p.eng}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* 4. Indicadores de Tipo de Conteúdo e 5. Comentários */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Tipo de Conteúdo */}
-                  <div className="bg-slate-50/60 border border-slate-100 p-5 rounded-2xl shadow-sm">
-                    <h4 className="text-[10px] uppercase font-bold text-slate-500 mb-4 tracking-wider">Formatos Preferidos</h4>
-                    <div className="h-44 flex items-center justify-center">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={
-                              activeNetwork === 'instagram' ? [
-                                { name: 'Imagem', value: 40 },
-                                { name: 'Vídeo', value: 20 },
-                                { name: 'Reels', value: 40 }
-                              ] : activeNetwork === 'linkedin' ? [
-                                { name: 'Texto', value: 45 },
-                                { name: 'Imagem', value: 35 },
-                                { name: 'Vídeo/PDF', value: 20 }
-                              ] : activeNetwork === 'facebook' ? [
-                                { name: 'Imagem', value: 60 },
-                                { name: 'Link', value: 30 },
-                                { name: 'Vídeo', value: 10 }
-                              ] : [
-                                { name: 'Vlog', value: 30 },
-                                { name: 'Dicas', value: 50 },
-                                { name: 'Trend', value: 20 }
-                              ]
-                            }
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={45}
-                            outerRadius={65}
-                            paddingAngle={5}
-                            dataKey="value"
-                          >
-                            {/* Pastel tones: blue, lilac, green */}
-                            {['#93c5fd', '#c084fc', '#86efac'].map((color, index) => (
-                              <Cell key={`cell-${index}`} fill={color} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                          <Legend iconSize={8} wrapperStyle={{ fontSize: '10px' }} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* 5. Comentários e Pesquisa */}
-                  <div className="bg-slate-50/60 border border-slate-100 p-5 rounded-2xl shadow-sm flex flex-col justify-between space-y-4">
-                    <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                      <h4 className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Comentários e Feedbacks</h4>
-                      <div className="relative">
-                        <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          placeholder="Buscar..."
-                          value={commentSearch}
-                          onChange={(e) => setCommentSearch(e.target.value)}
-                          className="bg-white border border-slate-200 rounded-lg pl-6 pr-2 py-0.5 text-[10px] text-slate-600 focus:outline-none focus:border-indigo-500 w-28"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2.5 max-h-40 overflow-y-auto pr-1">
-                      {((activeNetwork === 'instagram' ? [
-                        { user: "@prof_lucas", text: "Excelente conteúdo, Raquel! Acessibilidade digital é muito importante.", tag: "Positivo", sentimentColor: "bg-emerald-50 text-emerald-600 border-emerald-100" },
-                        { user: "@dev_carol", text: "Esse Planner de micro-saas mudou muito a forma como me organizo.", tag: "Elogio", sentimentColor: "bg-purple-50 text-purple-600 border-purple-100" },
-                        { user: "@eduardo_mkt", text: "Você usou alguma biblioteca específica de gráficos?", tag: "Pergunta", sentimentColor: "bg-blue-50 text-blue-600 border-blue-100" }
-                      ] : activeNetwork === 'linkedin' ? [
-                        { user: "Carlos Silva", text: "Muito inspirador seu relato sobre o IncluiEduTec!", tag: "Positivo", sentimentColor: "bg-emerald-50 text-emerald-600 border-emerald-100" },
-                        { user: "Amanda Souza", text: "Quais as principais metodologias para o letramento digital no projeto?", tag: "Dúvida", sentimentColor: "bg-blue-50 text-blue-600 border-blue-100" }
-                      ] : activeNetwork === 'facebook' ? [
-                        { user: "Maria Clara", text: "Parabéns por levar a inclusão digital para mais pessoas!", tag: "Elogio", sentimentColor: "bg-purple-50 text-purple-600 border-purple-100" }
-                      ] : [
-                        { user: "@gaby_codes", text: "Adorei seu setup de desenvolvimento!", tag: "Elogio", sentimentColor: "bg-purple-50 text-purple-600 border-purple-100" },
-                        { user: "@pedro_dev", text: "Você prefere Supabase ou Firebase para começar?", tag: "Pergunta", sentimentColor: "bg-blue-50 text-blue-600 border-blue-100" }
-                      ]).filter(c => c.user.toLowerCase().includes(commentSearch.toLowerCase()) || c.text.toLowerCase().includes(commentSearch.toLowerCase())))
-                      .map((c, idx) => (
-                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 space-y-1">
-                          <div className="flex justify-between items-center">
-                            <span className="font-bold text-[10px] text-slate-800">{c.user}</span>
-                            <span className={`text-[7px] font-mono font-bold uppercase px-1.5 py-0.5 rounded border ${c.sentimentColor}`}>{c.tag}</span>
-                          </div>
-                          <p className="text-[10px] text-slate-600 leading-snug">{c.text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          )}
+          {subTab === 'dashboard' && <MarketingMetrics observations={observations} hasLegacy={socialAccounts.length > 0} error={loadError} />}
 
           {/* =======================================
               2. VIEW: IA DE CONTEÚDO
@@ -1376,6 +652,10 @@ Chaves obrigatórias no JSON:
                   </div>
                 </div>
 
+                <label className="block text-xs text-slate-300">Conteúdo preparado no ChatGPT ou manualmente
+                  <textarea value={manualContent} onChange={e => setManualContent(e.target.value)} rows={6} className="w-full mt-2 p-3 bg-slate-900 rounded-xl text-white" />
+                </label>
+                <p className="text-xs text-amber-300">Geração por API e importação JSON não estão disponíveis nesta etapa.</p>
                 <button
                   type="button"
                   onClick={generateMarketingContent}
@@ -1384,7 +664,7 @@ Chaves obrigatórias no JSON:
                   className="w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white text-xs font-semibold py-3 flex items-center justify-center gap-2 cursor-pointer shadow-lg hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50"
                 >
                   <Sparkles size={14} className={iaLoading ? 'animate-spin' : ''} />
-                  {iaLoading ? 'REDAÇÃO IA EM ANDAMENTO...' : 'GERAR CAMPANHA COMPLETA'}
+                  {iaLoading ? 'REDAÇÃO IA EM ANDAMENTO...' : 'PREPARAR RASCUNHO MANUAL'}
                 </button>
               </div>
 
@@ -1413,7 +693,7 @@ Chaves obrigatórias no JSON:
                   <div className="space-y-4">
                     <div className="bg-slate-800/50 p-4 rounded-xl border border-white/10 flex justify-between items-center bg-gradient-to-r from-slate-800 to-indigo-950/20">
                       <div>
-                        <span className="text-[9px] font-bold text-indigo-400 bg-white/5 px-2 py-0.5 rounded-full border border-white/10">CAMPANHA PRONTA</span>
+                        <span className="text-[9px] font-bold text-indigo-400 bg-white/5 px-2 py-0.5 rounded-full border border-white/10">RASCUNHO MANUAL</span>
                         <h4 className="text-sm font-semibold text-white mt-1">{iaResult.title}</h4>
                       </div>
                       <button
@@ -1674,10 +954,7 @@ Chaves obrigatórias no JSON:
                     className="bg-slate-800 text-xs text-slate-300 border border-white/10 rounded-xl px-3 py-1.5 focus:outline-none"
                   >
                     <option value="all">Todos Status</option>
-                    <option value="Ideia">Ideia</option>
-                    <option value="Em Produção">Em Produção</option>
-                    <option value="Agendado">Agendado</option>
-                    <option value="Publicado">Publicado</option>
+                    {EDITORIAL_STATES.map(status => <option key={status} value={status} disabled={status === 'Publicação externa confirmada'}>{status}</option>)}
                   </select>
                 </div>
 
@@ -1685,6 +962,8 @@ Chaves obrigatórias no JSON:
                   onClick={() => {
                     setEditingEvent(null);
                     setEventTitle('');
+                    setEventStatus('Rascunho');
+                    setManualPublicationRef('');
                     setEventNotes('');
                     setShowAddEvent(true);
                   }}
@@ -1750,12 +1029,12 @@ Chaves obrigatórias no JSON:
                         onChange={(e) => setEventStatus(e.target.value as any)}
                         className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none"
                       >
-                        <option value="Ideia">💡 Ideia</option>
-                        <option value="Em Produção">⚙️ Em Produção</option>
-                        <option value="Agendado">📅 Agendado</option>
-                        <option value="Publicado">✅ Publicado</option>
+                        {EDITORIAL_STATES.map(status => <option key={status} value={status} disabled={status === 'Publicação externa confirmada'}>{status}</option>)}
                       </select>
                     </div>
+                    {eventStatus === 'Publicação manual registrada' && <label className="md:col-span-2 text-xs text-slate-300">Link ou identificador da publicação feita manualmente
+                      <input required value={manualPublicationRef} onChange={e => setManualPublicationRef(e.target.value)} className="w-full p-2 rounded bg-slate-900" />
+                    </label>}
                     <div className="md:col-span-2 space-y-1">
                       <label className="text-[10px] text-slate-400">Notas de Roteiro / Links rápidos</label>
                       <input
@@ -1786,14 +1065,9 @@ Chaves obrigatórias no JSON:
               )}
 
               {/* Monthly Visual Board Grid (Visual Kanban split columns for status edits) */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                {[
-                  { label: 'Ideia', value: 'Ideia', color: 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' },
-                  { label: 'Em Produção', value: 'Em Produção', color: 'bg-blue-500/10 border-blue-500/20 text-blue-400' },
-                  { label: 'Agendado', value: 'Agendado', color: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
-                  { label: 'Publicado', value: 'Publicado', color: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' }
-                ].map((col, cIdx) => {
-                  const evs = filteredEvents.filter(ev => ev.status === col.value);
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {EDITORIAL_STATES.map(status => ({ label: status, value: status, color: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300' })).map((col, cIdx) => {
+                  const evs = filteredEvents.filter(ev => publicationState(ev.status, ev.publicationEvidence) === col.value);
                   return (
                     <div key={cIdx} className="bg-slate-800/30 rounded-2xl border border-white/5 overflow-hidden p-4 space-y-3">
                       <div className="flex justify-between items-center border-b border-white/5 pb-2">
@@ -1829,8 +1103,9 @@ Chaves obrigatórias no JSON:
                                         setEventProject(e.projectId);
                                         setEventSocial(e.socialNetwork);
                                         setEventDate(e.scheduledDate);
-                                        setEventStatus(e.status);
+                                        setEventStatus(publicationState(e.status, e.publicationEvidence));
                                         setEventNotes(e.notes || '');
+                                        setManualPublicationRef(e.publicationEvidence?.reference || '');
                                         setShowAddEvent(true);
                                       }}
                                       className="p-1 text-slate-500 hover:text-white"
@@ -1849,14 +1124,11 @@ Chaves obrigatórias no JSON:
 
                                   {/* Quick status move controls */}
                                   <select
-                                    value={e.status}
+                                    value={publicationState(e.status, e.publicationEvidence)}
                                     onChange={(sel) => handleMoveEventStatus(e.id, sel.target.value as any)}
                                     className="bg-slate-900 border border-white/10 rounded px-1 text-[9px] text-slate-300 focus:outline-none"
                                   >
-                                    <option value="Ideia">💡 Ideia</option>
-                                    <option value="Em Produção">⚙️ Prod</option>
-                                    <option value="Agendado">📅 Agend</option>
-                                    <option value="Publicado">✅ Publ</option>
+                                    {EDITORIAL_STATES.map(status => <option key={status} value={status} disabled={status.startsWith('Publicação')}>{status}</option>)}
                                   </select>
                                 </div>
                               </div>
@@ -2106,7 +1378,7 @@ Chaves obrigatórias no JSON:
                 <AlertCircle size={18} className="shrink-0 mt-0.5 text-indigo-400 animate-pulse" />
                 <div>
                   <strong className="text-white">Arquitetura de Disparo Pronta</strong>
-                  <p className="mt-1">Esta seção está estruturada para integração imediata via APIs do **Gmail**, **Brevo** e **Resend**. No momento, os disparos simulam o status da entrega para preservar as cotas e chaves de produção até sua homologação final.</p>
+                  <p className="mt-1">Campanhas são rascunhos internos. Envio indisponível: nenhum provedor foi homologado e nenhuma entrega é confirmada nesta versão.</p>
                 </div>
               </div>
 
@@ -2220,7 +1492,7 @@ Chaves obrigatórias no JSON:
                             camp.status === 'Sent' 
                               ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' 
                               : 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400'
-                          }`}>{camp.status === 'Sent' ? 'Disparada' : 'Rascunho'}</span>
+                          }`}>{camp.status === 'Sent' ? 'Registro antigo · envio não verificado' : 'Rascunho'}</span>
                           <h4 className="text-white text-sm font-semibold mt-2">{camp.name}</h4>
                           <span className="text-[10px] text-slate-400 block mt-1">Assunto: "{camp.subject}"</span>
                         </div>
@@ -2276,163 +1548,12 @@ Chaves obrigatórias no JSON:
           {/* =======================================
               7. VIEW: CONEXÃO REDES SOCIAIS
               ======================================= */}
-          {subTab === 'redes-sociais' && (
-            <div className="space-y-6">
-              
-              <div className="bg-indigo-950/40 border border-indigo-500/20 rounded-2xl p-4 flex gap-3 text-xs leading-relaxed text-indigo-300">
-                <AlertCircle size={18} className="shrink-0 mt-0.5 text-indigo-400 animate-pulse" />
-                <div>
-                  <strong className="text-white">Centralização e Automação Futura</strong>
-                  <p className="mt-1">As conexões com Facebook Graph API, Instagram Basic Display API, TikTok Login API e LinkedIn Developer foram arquitetadas para linkar contas de forma segura. Atualmente exibimos os cartões de status visual e dados simulados de seguidores baseados nos dados locais do Supabase.</p>
-                </div>
-              </div>
-
-              {/* Social networks cards grid list */}
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-                {socialAccounts.map((net, idx) => (
-                  <div key={idx} className="bg-slate-800/40 p-5 rounded-2xl border border-white/5 flex flex-col justify-between space-y-4 text-center items-center group hover:border-indigo-500/30 transition-all">
-                    
-                    {/* Circle icon platform */}
-                    <div className={`p-4 rounded-full bg-gradient-to-br ${
-                      net.platform === 'instagram' ? 'from-pink-500/20 to-purple-500/20 text-pink-400' :
-                      net.platform === 'linkedin' ? 'from-blue-600/20 to-sky-600/20 text-blue-400' :
-                      net.platform === 'facebook' ? 'from-blue-700/20 to-blue-500/20 text-blue-500' :
-                      net.platform === 'tiktok' ? 'from-slate-700/20 to-black/20 text-pink-500' :
-                      'from-red-600/20 to-red-500/20 text-red-500'
-                    }`}>
-                      <Globe size={28} />
-                    </div>
-
-                    <div>
-                      <h4 className="text-sm font-semibold text-white capitalize leading-none">{net.platform}</h4>
-                      <span className="text-[10px] text-slate-400 block mt-1.5 font-mono">{net.handle || 'Link indisponpivel'}</span>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-slate-500 lowercase">Métricas integradas</span>
-                      <strong className="text-lg text-white block">{net.status === 'Conectado' ? (net.followers || 0).toLocaleString('pt-BR') : '--'} <span className="text-xs text-slate-400 font-normal">seguidores</span></strong>
-                      {net.platform === 'instagram' && net.status === 'Conectado' && (
-                        <div className="text-[11px] text-slate-400 mt-2 space-y-1 font-mono">
-                          <div className="flex justify-between gap-4">
-                            <span>Publicações:</span>
-                            <span className="text-white font-bold">{net.posts_count ?? 4}</span>
-                          </div>
-                          <div className="flex justify-between gap-4">
-                            <span>Engajamento:</span>
-                            <span className="text-white font-bold">{net.engagement ?? 12}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Status badge and button */}
-                    <div className="w-full pt-4 border-t border-white/5 space-y-3">
-                      <span className={`text-[9px] font-mono px-2 py-0.5 rounded-full inline-block ${
-                        net.status === 'Conectado' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-700/30 text-slate-400'
-                      }`}>{net.status}</span>
-
-                      {net.createdAt && (
-                        <p className="text-[9px] text-slate-500 block">
-                          Atualizado em: {new Date(net.createdAt).toLocaleString()}
-                        </p>
-                      )}
-
-                      <button
-                        onClick={() => handleLoginConnection(net.id)}
-                        className={`w-full text-[10px] font-semibold py-2 rounded-xl transition-all cursor-pointer ${
-                          net.status === 'Conectado' 
-                            ? 'bg-slate-700 text-white hover:bg-slate-600' 
-                            : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                        }`}
-                      >
-                        {net.status === 'Conectado' ? 'Desconectar Canal' : 'Conectar Canal'}
-                      </button>
-                    </div>
-
-                  </div>
-                ))}
-              </div>
-
-            </div>
-          )}
+          {subTab === 'redes-sociais' && <div className="space-y-4 text-slate-600"><p>Integração automática antiga interrompida. Aguardando importação da Muse.</p>{socialAccounts.map(account => <div key={account.id} className="border rounded-xl p-4">{account.platform} · {account.handle || 'Conta histórica'}<p className="text-xs">Conexão não verificada nesta versão. Registro preservado.</p></div>)}</div>}
 
           {/* =======================================
               8. VIEW: ANALYTICS INTEGRADO (GA, CONSOLE, ADSENSE)
               ======================================= */}
-          {subTab === 'analytics' && (
-            <div className="space-y-6">
-              
-              {/* Integration Status tabs */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  { name: 'Google Analytics 4', desc: 'Métricas de engajamento do site, sessões e páginas mais acessadas', status: 'Estrutura Ativa' },
-                  { name: 'Search Console', desc: 'Análise de performance SEO no Google, buscas orgânicas e impressões', status: 'Estrutura Ativa' },
-                  { name: 'Google AdSense', desc: 'Faturamento de publicidade e CPC médio nos portais da Raquel', status: 'Estrutura Ativa' }
-                ].map((item, i) => (
-                  <div key={i} className="bg-slate-800/40 p-4 rounded-xl border border-white/5 flex gap-3 text-xs">
-                    <div className="p-2 bg-gradient-to-br from-indigo-500/10 to-indigo-500/5 text-indigo-400 rounded-lg h-9 w-9 flex items-center justify-center shrink-0">
-                      <BarChart2 size={16} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <strong className="text-white text-sm font-semibold">{item.name}</strong>
-                        <span className="text-[8px] font-mono bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-1 rounded">{item.status}</span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{item.desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Simulated Metrics Board */}
-              <div className="bg-slate-800/40 p-5 rounded-2xl border border-white/5 space-y-4">
-                <div className="flex justify-between items-center sm:border-b sm:border-white/5 sm:pb-3 flex-col sm:flex-row gap-2">
-                  <div>
-                    <h4 className="text-sm font-semibold text-white">Visualização de Tráfego Consolidado</h4>
-                    <p className="text-[10px] text-slate-400">Dados simulados históricos até a conclusão das APIs OAuth</p>
-                  </div>
-                  
-                  {/* Tabs metric selector */}
-                  <span className="text-[10px] font-mono text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20 text-center">FALTA AUTORIZAR OAUTH NO CONSOLE GCP</span>
-                </div>
-
-                <div className="h-72 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={analytics} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" />
-                      <XAxis dataKey="month" stroke="#64748b" fontSize={10} tickLine={false} />
-                      <YAxis stroke="#64748b" fontSize={10} tickLine={false} />
-                      <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', fontSize: '11px' }} />
-                      <Legend iconSize={8} wrapperStyle={{ fontSize: '10px' }} />
-                      <Line type="monotone" name="Visitantes Únicos" dataKey="visitors" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4 }} />
-                      <Line type="monotone" name="Cliques nos Links" dataKey="clicks" stroke="#ec4899" strokeWidth={2} dot={{ r: 4 }} />
-                      <Line type="monotone" name="Membresias/Conversão" dataKey="conversions" stroke="#10b981" strokeWidth={2} dot={{ r: 4 }} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 pt-4 border-t border-white/5 text-center">
-                  <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-mono">Taxa de Cliques (CTR)</span>
-                    <strong className="text-lg text-white block mt-1">24.8%</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-mono">Faturamento Estimado</span>
-                    <strong className="text-lg text-white block mt-1">R$ 13.450,00</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-mono">Custo por Clique Médio</span>
-                    <strong className="text-lg text-white block mt-1">R$ 0,48</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-mono">Conversão média total</span>
-                    <strong className="text-lg text-white block mt-1">2.91%</strong>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          )}
+          {subTab === 'analytics' && <MarketingMetrics observations={observations} hasLegacy={analytics.length > 0} error={loadError} />}
 
           {/* =======================================
               9. VIEW: GERENCIAMENTO DE PROJETOS DE DIVULGAÇÃO
@@ -2533,110 +1654,7 @@ Chaves obrigatórias no JSON:
           )}
 
           {/* VIEW: AGENTE DE PUBLICAÇÃO IA NA CENTRAL DE MARKETING */}
-          {subTab === 'agente-publicacao' && (
-            <div className="space-y-6">
-              {/* Header da Seção */}
-              <div className="bg-slate-900/90 border border-purple-500/30 p-6 md:p-8 rounded-3xl space-y-6 shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-                
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-                  <div className="flex items-center gap-3">
-                    <div className="p-3 bg-gradient-to-br from-purple-600 to-indigo-600 rounded-2xl text-white shadow-lg shadow-purple-600/30">
-                      <Bot size={28} />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-display font-bold text-white flex items-center gap-2">
-                        Agente de Publicação IA
-                        <span className="text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-full">
-                          LinkedIn & Instagram API
-                        </span>
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        Criação de infográficos no padrão visual Raquel Duarte, legendas com até 200 tokens e publicação oficial via OAuth Supabase.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-xs font-semibold bg-white/5 border border-white/10 px-4 py-2 rounded-xl text-emerald-400">
-                    <Lock size={14} /> Tokens OAuth Supabase Ativos
-                  </div>
-                </div>
-
-                {/* PAINEL DE DESEMPENHO INTEGRADO */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
-                  <div className="p-4 bg-black/40 border border-white/10 rounded-2xl">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest block mb-1">Alcance Total</span>
-                    <p className="text-xl font-display font-bold text-white">14.850</p>
-                    <span className="text-[9px] text-emerald-400 flex items-center gap-1 mt-1 font-semibold">
-                      <TrendingUp size={10} /> +18.4% esta semana
-                    </span>
-                  </div>
-
-                  <div className="p-4 bg-black/40 border border-white/10 rounded-2xl">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest block mb-1">Engajamento (Likes/Comentários)</span>
-                    <p className="text-xl font-display font-bold text-purple-300">1.240</p>
-                    <span className="text-[9px] text-purple-400 mt-1 font-semibold block">Postagens Neon no topo</span>
-                  </div>
-
-                  <div className="p-4 bg-black/40 border border-white/10 rounded-2xl">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest block mb-1">Leads de CRM Gerados</span>
-                    <p className="text-xl font-display font-bold text-pink-400">62</p>
-                    <span className="text-[9px] text-pink-300 mt-1 font-semibold block">Sincronizados no Supabase</span>
-                  </div>
-
-                  <div className="p-4 bg-black/40 border border-white/10 rounded-2xl">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-widest block mb-1">Crescimento de Seguidores</span>
-                    <p className="text-xl font-display font-bold text-[#00B4D8]">+340</p>
-                    <span className="text-[9px] text-slate-400 mt-1 font-semibold block">LinkedIn & Instagram</span>
-                  </div>
-                </div>
-
-                {/* Bloco Infográfico no Padrão Visual Raquel Duarte */}
-                <div className="p-6 bg-[#0c0a14] border border-purple-500/40 rounded-2xl space-y-4 shadow-2xl">
-                  <div className="flex justify-between items-center text-xs font-bold text-purple-300 border-b border-white/10 pb-3">
-                    <span className="flex items-center gap-2">
-                      <Linkedin size={16} /> <Instagram size={16} /> Padrão Visual Neon Raquel Duarte
-                    </span>
-                    <span className="text-emerald-400 text-[10px] font-mono">2 Imagens Gratuitas/Dia (1 LK / 1 IG)</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                    <div className="p-5 bg-gradient-to-br from-[#120e24] to-[#1c1538] border border-[#7B2CBF]/50 rounded-2xl space-y-3 shadow-xl">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-[#FF4D6D]" />
-                        <span className="w-3 h-3 rounded-full bg-[#00B4D8]" />
-                        <span className="w-3 h-3 rounded-full bg-[#FFD166]" />
-                        <span className="text-[10px] font-mono text-slate-400 ml-auto">Paleta Neon #7B2CBF</span>
-                      </div>
-                      <h4 className="text-base font-display font-bold text-white leading-snug">
-                        5 Estratégias de IA para Multiplicar Leads no Marketing Digital
-                      </h4>
-                      <div className="p-3 bg-black/60 rounded-xl border border-[#00B4D8]/30 text-[11px] text-slate-300 font-sans">
-                        Infográfico com Títulos Curtos, Fundo Roxo-Grafite Escuro e Tipografia Clara Sans-serif.
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 text-xs text-slate-300">
-                      <div className="p-3 bg-white/5 rounded-xl border border-white/5">
-                        <span className="font-semibold text-white block mb-1">Legenda Profissional (Máx 2 parágrafos):</span>
-                        <p className="text-slate-400 leading-relaxed text-[11px]">
-                          A automação aliada ao design estratégico de alta visibilidade transforma visualizações em oportunidades reais de negócios. Infográficos claros orientam a tomada de decisão.\n\nAcompanhe os tópicos em destaque e aplique na sua instituição ou projeto de marketing digital.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {['#MarketingDigital', '#InteligenciaArtificial', '#Inovacao', '#Educacao', '#RaquelDuarte'].map((h, i) => (
-                          <span key={i} className="text-[10px] font-bold text-purple-300 bg-purple-500/20 px-2.5 py-0.5 rounded-full border border-purple-500/30">
-                            {h}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          {subTab === 'agente-publicacao' && <div className="p-6 rounded-2xl border border-purple-200 text-slate-700 space-y-3"><h3 className="font-bold">Agente de Publicação · preparação editorial</h3><p>Publicação externa indisponível nesta missão. Rascunho, revisão e aprovação não confirmam envio.</p><p>O calendário mantém registros antigos sem presumir publicação. Conteúdos e imagens existentes foram preservados.</p></div>}
         </motion.div>
       )}
 

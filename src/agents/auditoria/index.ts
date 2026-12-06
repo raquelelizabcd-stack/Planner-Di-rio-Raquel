@@ -1,3 +1,4 @@
+import { supabase as sharedSupabase } from '../../lib/supabase';
 import { createClient } from "@supabase/supabase-js";
 
 export class AgenteAuditoria {
@@ -7,10 +8,7 @@ export class AgenteAuditoria {
       this.supabase = supabaseClient;
       return;
     }
-    this.supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
-    );
+    this.supabase = sharedSupabase;
   }
   async logAction(agentName: string, action: string, details: object) {
     try {

@@ -34,21 +34,6 @@ export class AgenteSeguranca {
       // Cliente compartilhado: carrega a sessão autenticada (necessário para auditoria sob RLS)
       this.supabase = sharedSupabase;
       return;
-
-      const defaultUrl = 'https://cjnagdninashngvpxidc.supabase.co';
-      const defaultKey = 'sb_publishable__Pn9EN9UXSnPAYhL4X86nA_E8jqveLM';
-
-      const envUrl = 
-        (typeof process !== 'undefined' && (process.env?.NEXT_PUBLIC_SUPABASE_URL || process.env?.VITE_SUPABASE_URL)) ||
-        (this.isBrowser && (import.meta as any)?.env?.VITE_SUPABASE_URL) ||
-        defaultUrl;
-
-      const envKey = 
-        (typeof process !== 'undefined' && (process.env?.SUPABASE_SERVICE_ROLE_KEY || process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env?.VITE_SUPABASE_ANON_KEY)) ||
-        (this.isBrowser && (import.meta as any)?.env?.VITE_SUPABASE_ANON_KEY) ||
-        defaultKey;
-
-      this.supabase = createClient(envUrl, envKey);
     } catch (e) {
       console.warn("AgenteSeguranca: Falha ao inicializar client Supabase para auditoria", e);
     }
